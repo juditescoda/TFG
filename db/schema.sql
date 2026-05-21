@@ -1,7 +1,4 @@
--- Esborrar taules si existeixen (per inicialització neta)
-DROP TABLE IF EXISTS canvis;
-DROP TABLE IF EXISTS elements;
-DROP TABLE IF EXISTS sessions;
+-- Crear taules si no existeixen (preserva les dades entre execucions)
 
 CREATE TABLE sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -10,10 +7,11 @@ CREATE TABLE sessions (
     data_modificacio DATETIME DEFAULT CURRENT_TIMESTAMP,
     estat_global TEXT DEFAULT 'en proces',
     ruta_imatge TEXT,
-    ruta_musicxml TEXT
+    ruta_musicxml TEXT,
+    ruta_json TEXT
 );
 
-CREATE TABLE elements (
+CREATE TABLE IF NOT EXISTS elements (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     id_sessio INTEGER NOT NULL,
     tipus TEXT NOT NULL,
@@ -31,7 +29,7 @@ CREATE TABLE elements (
     FOREIGN KEY (id_sessio) REFERENCES sessions (id) ON DELETE CASCADE
 );
 
-CREATE TABLE canvis (
+CREATE TABLE IF NOT EXISTS canvis (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     id_element INTEGER NOT NULL,
     data DATETIME DEFAULT CURRENT_TIMESTAMP,
