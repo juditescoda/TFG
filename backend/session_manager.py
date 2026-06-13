@@ -58,3 +58,32 @@ class SessionManager:
         query = "SELECT * FROM elements WHERE id_sessio = ?"
         rows = self.db.fetch_all(query, (session_id,))
         return [dict(row) for row in rows]
+
+    def list_sessions(self) -> List[Dict[str, Any]]:
+        """Retorna totes les sessions ordenades per data de creació descendent."""
+        query = """
+            SELECT id, nom, data_creacio, data_modificacio, estat_global,
+                   ruta_imatge, ruta_musicxml
+            FROM sessions
+            ORDER BY data_modificacio DESC
+        """
+        rows = self.db.fetch_all(query)
+        return [dict(row) for row in rows]
+
+    def rename_session(self, session_id: int, new_name: str) -> None:
+        """Canvia el nom d'una sessió i actualitza la data de modificació."""
+        self.db.execute_query(
+            "UPDATE sessions SET nom = ?, data_modificacio = CURRENT_TIMESTAMP WHERE id = ?",
+            (new_name, session_id)
+        )
+
+    def touch_session(self, session_id: int) -> None:
+        """Actualitza la data de modificació d'una sessió."""
+        self.db.execute_query(
+            "UPDATE sessions SET data_modificacio = CURRENT_TIMESTAMP WHERE id = ?",
+            (session_id,)
+        )
+
+    def delete_session(self, session_id: int) -> None:
+        """Elimina una sessió i tots els seus elements (CASCADE)."""
+        self.db.execute_query("DELETE FROM sessions WHERE id = ?", (session_id,))

@@ -1,5 +1,5 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGraphicsView, QGraphicsScene, QGraphicsRectItem
-from PyQt6.QtGui import QPixmap, QPen, QColor, QWheelEvent
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGraphicsView, QGraphicsScene
+from PyQt6.QtGui import QPixmap, QWheelEvent
 from PyQt6.QtCore import Qt, QRectF
 
 class CustomGraphicsView(QGraphicsView):
@@ -34,7 +34,6 @@ class ImagePanel(QWidget):
         self.btn_reset = QPushButton("100%")
         self.btn_zoom_in = QPushButton("+")
         
-        self.header_layout.addStretch()
         self.header_layout.addWidget(self.title_label)
         self.header_layout.addStretch()
         self.header_layout.addWidget(self.btn_zoom_out)
@@ -70,33 +69,6 @@ class ImagePanel(QWidget):
             self.scene.setSceneRect(QRectF(self.current_pixmap.rect()))
             self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
             
-    def draw_error_boxes(self, elements: list):
-        for item in self.rect_items.values():
-            self.scene.removeItem(item)
-        self.rect_items.clear()
-        
-        if not self.pixmap_item: return
-            
-        pen = QPen(QColor(255, 0, 0, 180))
-        pen.setWidth(2)
-        for el in elements:
-            if el['estat'] != 'validat':
-                x, y = el.get('bbox_imatge_x', 0), el.get('bbox_imatge_y', 0)
-                w, h = el.get('bbox_imatge_w', 0), el.get('bbox_imatge_h', 0)
-                if w > 0 and h > 0:
-                    rect = QGraphicsRectItem(x, y, w, h)
-                    rect.setPen(pen)
-                    self.scene.addItem(rect)
-                    self.rect_items[el['id']] = rect
-                    
     def highlight_error(self, element_id: int):
-        base_pen = QPen(QColor(255, 0, 0, 180))
-        base_pen.setWidth(2)
-        for item in self.rect_items.values(): item.setPen(base_pen)
-            
-        if element_id in self.rect_items:
-            highlight_pen = QPen(QColor(0, 255, 0, 255))
-            highlight_pen.setWidth(4)
-            item = self.rect_items[element_id]
-            item.setPen(highlight_pen)
-            self.view.ensureVisible(item)
+        """Mètode mantingut per compatibilitat. La imatge no ressalta elements."""
+        pass

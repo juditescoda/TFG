@@ -14,6 +14,22 @@ class ValidationEngine:
         """Antic mètode que simulava errors a partir del MusicXML."""
         pass 
 
+    def process_musicxml_elements(self, elements: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Processa els elements extrets d'un MusicXML i afegeix els camps necessaris per a la BD."""
+        processed = []
+        for el in elements:
+            # Filtrem la referència music21 (no serialitzable)
+            clean = {k: v for k, v in el.items() if k != 'music21_obj'}
+            clean.setdefault('confianca_omr', round(random.uniform(0.1, 0.99), 2))
+            clean.setdefault('estat', 'pendent')
+            clean.setdefault('bbox_imatge_x', 0)
+            clean.setdefault('bbox_imatge_y', 0)
+            clean.setdefault('bbox_imatge_w', 0)
+            clean.setdefault('bbox_imatge_h', 0)
+            processed.append(clean)
+        logger.info(f"S'han processat {len(processed)} elements del MusicXML.")
+        return processed
+
     def process_omr_tokens(self, tokens: List[str]) -> List[Dict[str, Any]]:
         """Converteix la llista de tokens JSON a elements per ser mostrats al panell."""
         elements = []

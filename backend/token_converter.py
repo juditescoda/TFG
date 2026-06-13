@@ -27,8 +27,9 @@ class TokenToMusicXML:
         self.tokens = tokens
         self.score = stream.Score()
         self.part = stream.Part()
-        self.current_measure = stream.Measure()
+        self.current_measure = stream.Measure(number=1)
         self.current_clef = 'G'
+        self._measure_number = 1
         
     def generate_musicxml(self, output_filename="generated.musicxml") -> str:
         """Processa els tokens i retorna la ruta al fitxer MusicXML generat."""
@@ -64,9 +65,12 @@ class TokenToMusicXML:
                     self.current_measure.append(n)
                     
             elif "barline" in token:
+                # Desa el compàs actual i en comença un de nou amb el número correcte
                 self.part.append(self.current_measure)
-                self.current_measure = stream.Measure()
+                self._measure_number += 1
+                self.current_measure = stream.Measure(number=self._measure_number)
                 
+        # Afegim l'últim compàs si té elements
         if len(self.current_measure.elements) > 0:
             self.part.append(self.current_measure)
             
@@ -75,5 +79,6 @@ class TokenToMusicXML:
         output_path = os.path.join(TEMP_DIR, output_filename)
         self.score.write('musicxml', fp=output_path)
         
-        logger.info(f"MusicXML generat a {output_path}")
+        logger.info(f"MusicXML generat a {output_path} ({self._measure_number} compàsos)")
         return output_path
+

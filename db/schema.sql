@@ -1,6 +1,6 @@
 -- Crear taules si no existeixen (preserva les dades entre execucions)
 
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     nom TEXT NOT NULL,
     data_creacio DATETIME DEFAULT CURRENT_TIMESTAMP,
