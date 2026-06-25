@@ -4,8 +4,9 @@ import ctypes
 import ctypes.wintypes
 import win32gui
 import win32con
-from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QLabel, QHBoxLayout, QMessageBox)
-from PyQt6.QtCore import QThread, pyqtSignal, QTimer
+import win32process
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QHBoxLayout, QMessageBox
+from PyQt6.QtCore import QThread, pyqtSignal, QTimer, QPoint
 from config import MUSESCORE_PATH
 import logging
 
@@ -34,20 +35,33 @@ def _send_input_key(vk: int, key_up: bool = False):
     ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
 
 
-def _find_musescore_hwnd():
-    main_hwnd = None
+def _find_musescore_hwnd(target_pid: int | None = None):
+    """Cerca la finestra principal de MuseScore (opcionalment filtrada per PID)."""
+    main_hwnd   = None
     dialog_hwnd = None
+
     def callback(hwnd, _):
         nonlocal main_hwnd, dialog_hwnd
+        if not win32gui.IsWindowVisible(hwnd):
+            return True
         title = win32gui.GetWindowText(hwnd)
-        if win32gui.IsWindowVisible(hwnd) and "MuseScore" in title:
-            rect = win32gui.GetWindowRect(hwnd)
-            w, h = rect[2] - rect[0], rect[3] - rect[1]
-            if w > 600 and h > 400:
-                main_hwnd = hwnd
-            elif w > 0 and h > 0:
-                dialog_hwnd = hwnd
+        if "MuseScore" not in title:
+            return True
+        if target_pid is not None:
+            try:
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                if pid != target_pid:
+                    return True
+            except Exception:
+                return True
+        rect = win32gui.GetWindowRect(hwnd)
+        w, h = rect[2] - rect[0], rect[3] - rect[1]
+        if w > 600 and h > 400:
+            main_hwnd = hwnd
+        elif w > 0 and h > 0:
+            dialog_hwnd = hwnd
         return True
+
     win32gui.EnumWindows(callback, None)
     return main_hwnd, dialog_hwnd
 
@@ -55,17 +69,30 @@ def _find_musescore_hwnd():
 # ── MuseScoreLoaderThread ───────────────────────────────────────────────────
 
 class MuseScoreLoaderThread(QThread):
+    """
+    Thread de fons que:
+      1. Espera que MuseScore carregui la finestra principal.
+      2. Fa SetWindowLong + SetParent (amb retry si l'HWND s'invalida).
+      3. Emet window_found(hwnd) NOMÉS quan la incrustació ha tingut èxit.
+
+    Executar SetParent en background és segur: Win32 és cross-thread.
+    Passar container_hwnd com a paràmetre evita accedir a Qt des del thread.
+    """
     window_found = pyqtSignal(int)
 
-    def __init__(self, process):
+    def __init__(self, process, container_hwnd: int):
         super().__init__()
-        self.process = process
+        self.process        = process
+        self.container_hwnd = container_hwnd
 
     def run(self):
-        attempts = 0
+        target_pid = self.process.pid if self.process else None
+        attempts   = 0
+
         while attempts < 20:
             time.sleep(1.5)
-            main_hwnd, dialog_hwnd = _find_musescore_hwnd()
+            main_hwnd, dialog_hwnd = _find_musescore_hwnd(target_pid)
+
             if not main_hwnd and dialog_hwnd:
                 try:
                     win32gui.SetForegroundWindow(dialog_hwnd)
@@ -76,42 +103,131 @@ class MuseScoreLoaderThread(QThread):
                     pass
                 attempts += 1
                 continue
-            if main_hwnd:
-                self.window_found.emit(main_hwnd)
+
+            if not main_hwnd:
+                attempts += 1
+                continue
+
+            embedded = self._embed(main_hwnd, target_pid)
+            if embedded:
+                self.window_found.emit(embedded)
                 return
+
             attempts += 1
+
+    def _embed(self, hwnd: int, target_pid: int | None) -> int | None:
+        """
+        Intenta SetWindowLong + SetParent amb fins a 3 reintents.
+
+        Si SetWindowLong invalida l'HWND (MuseScore recrea la seva finestra
+        en rebre el canvi d'estil WS_POPUP→WS_CHILD), espera 0.5 s i cerca
+        la nova finestra del mateix PID.
+
+        Retorna l'HWND final si tot ha anat bé, None si ha fallat.
+        """
+        container = self.container_hwnd
+        if not container or not win32gui.IsWindow(container):
+            return None
+
+        user32 = ctypes.windll.user32
+        user32.GetWindowDpiAwarenessContext.restype  = ctypes.c_void_p
+        user32.GetWindowDpiAwarenessContext.argtypes = [ctypes.wintypes.HWND]
+        user32.SetThreadDpiAwarenessContext.restype  = ctypes.c_void_p
+        user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+
+        for retry in range(3):
+            if not win32gui.IsWindow(hwnd):
+                return None
+
+            # ── 1. Canvia estil ───────────────────────────────────────────
+            try:
+                style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+                style &= ~(win32con.WS_POPUP      | win32con.WS_CAPTION    |
+                           win32con.WS_THICKFRAME  | win32con.WS_SYSMENU   |
+                           win32con.WS_MINIMIZEBOX | win32con.WS_MAXIMIZEBOX)
+                style |= win32con.WS_CHILD
+                win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE, style)
+            except Exception as e:
+                logger.debug(f"SetWindowLong retry {retry}: {e}")
+                time.sleep(0.3)
+                continue
+
+            # ── 2. Si l'HWND s'ha invalidat, busca la nova finestra ───────
+            if not win32gui.IsWindow(hwnd):
+                logger.debug(f"HWND invalidat per SetWindowLong (retry {retry}); cercant nova finestra...")
+                time.sleep(0.5)
+                new_hwnd, _ = _find_musescore_hwnd(target_pid)
+                if not new_hwnd:
+                    continue
+                hwnd = new_hwnd
+
+            # ── 3. SetParent amb DPI context igualat ──────────────────────
+            # Windows 10 1703+: SetParent cross-process falla (err. 87) si el
+            # DPI_AWARENESS_CONTEXT del thread no coincideix amb el de hwnd.
+            old_ctx = None
+            try:
+                ms_ctx  = user32.GetWindowDpiAwarenessContext(hwnd)
+                old_ctx = user32.SetThreadDpiAwarenessContext(ms_ctx)
+            except Exception:
+                pass
+
+            try:
+                win32gui.SetParent(hwnd, container)
+                logger.debug(f"SetParent OK (retry {retry}): HWND {hwnd}")
+                return hwnd
+            except Exception as e:
+                logger.debug(f"SetParent retry {retry}: {e}")
+                time.sleep(0.5)
+            finally:
+                if old_ctx:
+                    try:
+                        user32.SetThreadDpiAwarenessContext(old_ctx)
+                    except Exception:
+                        pass
+
+        return None
 
 
 # ── NavigationThread ────────────────────────────────────────────────────────
 
 class NavigationThread(QThread):
     """
-    Envia PostMessage WM_KEYDOWN/WM_KEYUP a la finestra de MuseScore per
-    moure el cursor de selecció a una nota concreta sense modificar el fitxer.
+    Mou el cursor de selecció de MuseScore fins a una nota específica.
 
-    Seqüència:
-      Ctrl+Home → primera nota del primer compàs
-      Ctrl+Right × (compas - 1) → primer temps del compàs objectiu
-      Right × (posicio - 1) → nota exacta dins del compàs
+    Paràmetres de navegació calculats per ScorePanel.highlight_element():
+      ctrl_right   — nombre de Ctrl+Right per arribar al compàs objectiu
+                     (= compas_objectiu - primer_compas_de_la_partitura)
+      right_presses — nombre de Right per arribar a la posició dins del compàs
+                     (= nombre d'offsets temporals DISTINTS anteriors a la nota)
+      alt_down     — nombre de Alt+Down per arribar al pentagrama objectiu
+                     (= pentagrama - 1)
+
+    Seqüència d'enviament:
+      Ctrl+Home → [Ctrl+Right × ctrl_right] → [Alt+Down × alt_down]
+                → [Right × right_presses]
     """
 
-    # lParam per a WM_KEYDOWN / WM_KEYUP (repeat=1, scan, extended, flags)
     _LD = {
-        'ctrl':  0x001D0001,   # VK_CONTROL  down  (scan 0x1D, no extended)
-        'home':  0x01470001,   # VK_HOME     down  (scan 0x47, extended)
-        'right': 0x014D0001,   # VK_RIGHT    down  (scan 0x4D, extended)
+        'ctrl':  0x001D0001,
+        'home':  0x01470001,
+        'right': 0x014D0001,
+        'down':  0x01500001,
+        'alt':   0x00380001,
     }
     _LU = {
-        'ctrl':  0xC01D0001,   # VK_CONTROL  up
-        'home':  0xC1470001,   # VK_HOME     up
-        'right': 0xC14D0001,   # VK_RIGHT    up
+        'ctrl':  0xC01D0001,
+        'home':  0xC1470001,
+        'right': 0xC14D0001,
+        'down':  0xC1500001,
+        'alt':   0xC0380001,
     }
 
-    def __init__(self, hwnd: int, measure: int, position: int):
+    def __init__(self, hwnd: int, ctrl_right: int, right_presses: int, alt_down: int = 0):
         super().__init__()
-        self.hwnd     = hwnd
-        self.measure  = max(1, measure)
-        self.position = max(1, position)
+        self.hwnd          = hwnd
+        self.ctrl_right    = max(0, ctrl_right)
+        self.right_presses = max(0, right_presses)
+        self.alt_down      = max(0, alt_down)
 
     def run(self):
         hwnd = self.hwnd
@@ -123,35 +239,37 @@ class NavigationThread(QThread):
         VK_CTRL    = 0x11
         VK_HOME    = 0x24
         VK_RIGHT   = 0x27
+        VK_DOWN    = 0x28
+        VK_ALT     = 0x12
 
         ld, lu = self._LD, self._LU
 
+        def kd(vk, key): win32gui.PostMessage(hwnd, WM_KEYDOWN, vk, ld[key])
+        def ku(vk, key): win32gui.PostMessage(hwnd, WM_KEYUP,   vk, lu[key])
+
         try:
-            # Ctrl+Home → primera nota de la partitura
-            win32gui.PostMessage(hwnd, WM_KEYDOWN, VK_CTRL,  ld['ctrl'])
-            win32gui.PostMessage(hwnd, WM_KEYDOWN, VK_HOME,  ld['home'])
-            win32gui.PostMessage(hwnd, WM_KEYUP,   VK_HOME,  lu['home'])
-            win32gui.PostMessage(hwnd, WM_KEYUP,   VK_CTRL,  lu['ctrl'])
+            kd(VK_CTRL, 'ctrl');  kd(VK_HOME, 'home')
+            ku(VK_HOME, 'home');  ku(VK_CTRL, 'ctrl')
+            time.sleep(0.15)
 
-            # Petit interval perquè MuseScore processi el Home
-            time.sleep(0.12)
+            for _ in range(self.ctrl_right):
+                kd(VK_CTRL, 'ctrl');  kd(VK_RIGHT, 'right')
+                ku(VK_RIGHT, 'right');ku(VK_CTRL, 'ctrl')
 
-            # Ctrl+Right × (compàs - 1) → primer temps del compàs objectiu
-            for _ in range(self.measure - 1):
-                win32gui.PostMessage(hwnd, WM_KEYDOWN, VK_CTRL,  ld['ctrl'])
-                win32gui.PostMessage(hwnd, WM_KEYDOWN, VK_RIGHT, ld['right'])
-                win32gui.PostMessage(hwnd, WM_KEYUP,   VK_RIGHT, lu['right'])
-                win32gui.PostMessage(hwnd, WM_KEYUP,   VK_CTRL,  lu['ctrl'])
-
-            # Right × (posició - 1) → nota concreta dins del compàs
-            if self.position > 1:
+            if self.alt_down > 0:
                 time.sleep(0.06)
-                for _ in range(self.position - 1):
-                    win32gui.PostMessage(hwnd, WM_KEYDOWN, VK_RIGHT, ld['right'])
-                    win32gui.PostMessage(hwnd, WM_KEYUP,   VK_RIGHT, lu['right'])
+                for _ in range(self.alt_down):
+                    kd(VK_ALT, 'alt');  kd(VK_DOWN, 'down')
+                    ku(VK_DOWN, 'down');ku(VK_ALT, 'alt')
+
+            if self.right_presses > 0:
+                time.sleep(0.06)
+                for _ in range(self.right_presses):
+                    kd(VK_RIGHT, 'right')
+                    ku(VK_RIGHT, 'right')
 
         except Exception as e:
-            logger.debug(f"NavigationThread: error enviant tecles: {e}")
+            logger.debug(f"NavigationThread error: {e}")
 
 
 # ── EmbeddedContainer ───────────────────────────────────────────────────────
@@ -179,9 +297,11 @@ class EmbeddedContainer(QWidget):
 
 class ScorePanel(QWidget):
     """
-    Panell que incrusta MuseScore amb el fitxer original sempre obert.
-    'Veure'l' mou el cursor de selecció de MuseScore a la nota indicada
-    via PostMessage sense modificar el fitxer.
+    Panell amb MuseScore 4 incrustada.
+
+    El MuseScoreLoaderThread fa SetWindowLong + SetParent en background
+    (amb retry si l'HWND s'invalida) i emet window_found un cop incrustada.
+    El main thread rep la senyal i fa ShowWindow + MoveWindow.
     """
 
     def __init__(self, parent=None):
@@ -190,7 +310,6 @@ class ScorePanel(QWidget):
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(0)
 
-        # ── Capçalera ──────────────────────────────────────────────────────
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 6)
 
@@ -198,7 +317,6 @@ class ScorePanel(QWidget):
         self.title_label.setStyleSheet(
             "font-size: 24px; font-weight: bold; color: #766099;")
 
-        # Badge informatiu: compàs/posició de l'element seleccionat
         self.lbl_hint = QLabel("")
         self.lbl_hint.setStyleSheet(
             "background-color: #C82828; color: white; font-size: 12px; "
@@ -211,7 +329,6 @@ class ScorePanel(QWidget):
         header.addStretch()
         self._layout.addLayout(header)
 
-        # ── Contenidor MuseScore ───────────────────────────────────────────
         self.musescore_container = EmbeddedContainer()
         self.musescore_container.setStyleSheet("background-color: white;")
         self._layout.addWidget(self.musescore_container, 1)
@@ -220,36 +337,42 @@ class ScorePanel(QWidget):
         self.ms_hwnd: int | None = None
         self._original_xml_path: str | None = None
         self._elements_map: dict = {}
-        self._loader_thread:    MuseScoreLoaderThread | None = None
-        self._nav_thread:       NavigationThread | None = None
-        self._pending_nav:      tuple | None = None   # (measure, position) pending
+        self._loader_thread: MuseScoreLoaderThread | None = None
+        self._nav_thread:    NavigationThread | None = None
+        self._pending_nav: tuple | None = None
 
     # ── Incrustació ────────────────────────────────────────────────────────
 
     def _on_window_found(self, hwnd: int):
+        """
+        Cridat des del main thread quan el background thread ha ja fet
+        SetWindowLong + SetParent correctament.
+        Només cal ShowWindow + set_hwnd (MoveWindow).
+        """
+        if not win32gui.IsWindow(hwnd):
+            logger.warning(f"HWND {hwnd} no vàlid en arribar al slot")
+            return
+
         try:
-            style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
-            style &= ~win32con.WS_POPUP
-            style &= ~win32con.WS_CAPTION
-            style &= ~win32con.WS_THICKFRAME
-            style |= win32con.WS_CHILD
-            win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE, style)
-            win32gui.SetParent(hwnd, int(self.musescore_container.winId()))
-            self.musescore_container.set_hwnd(hwnd)
+            SWP_FRAMECHANGED = 0x0020
+            win32gui.SetWindowPos(
+                hwnd, None, 0, 0, 0, 0,
+                SWP_FRAMECHANGED | win32con.SWP_NOMOVE |
+                win32con.SWP_NOSIZE | win32con.SWP_NOZORDER)
+
             win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+            self.musescore_container.set_hwnd(hwnd)
             self.musescore_container._resize_hwnd()
             self.ms_hwnd = hwnd
             logger.info(f"MuseScore incrustat: HWND {hwnd}")
 
-            # Si hi havia una navegació pendent, l'executem ara
             if self._pending_nav:
-                measure, position = self._pending_nav
+                args = self._pending_nav
                 self._pending_nav = None
-                # Esperem un moment extra perquè la partitura estigui renderitzada
-                QTimer.singleShot(800, lambda: self._start_navigation(measure, position))
+                QTimer.singleShot(800, lambda: self._start_navigation(*args))
 
         except Exception as e:
-            logger.warning(f"Error incrustant MuseScore: {e}")
+            logger.warning(f"Error post-incrustació: {e}")
 
     def _start_musescore(self, path: str):
         if self.ms_process:
@@ -268,7 +391,9 @@ class ScorePanel(QWidget):
             QMessageBox.critical(self, "Error", f"No s'ha pogut iniciar MuseScore:\n{e}")
             return
 
-        self._loader_thread = MuseScoreLoaderThread(self.ms_process)
+        # Obté l'HWND del contenidor al main thread i el passa al thread
+        container_hwnd = int(self.musescore_container.winId())
+        self._loader_thread = MuseScoreLoaderThread(self.ms_process, container_hwnd)
         self._loader_thread.window_found.connect(self._on_window_found)
         self._loader_thread.start()
 
@@ -285,9 +410,10 @@ class ScorePanel(QWidget):
 
     def highlight_element(self, element_id: int):
         """
-        Mou el cursor de selecció de MuseScore a la nota corresponent
-        via PostMessage (Ctrl+Home → Ctrl+Right × N → Right × M).
-        El badge de la capçalera confirma la posició.
+        Calcula els paràmetres de navegació i activa NavigationThread.
+
+        right_presses = #{posicions temporals distintes < posicio_objectiu}
+          en el mateix (compas, pentagrama).
         """
         if not self._original_xml_path:
             return
@@ -296,26 +422,49 @@ class ScorePanel(QWidget):
         if not element:
             return
 
-        measure    = element.get('compas', 1) or 1
-        pentagrama = element.get('pentagrama', '?')
-        posicio    = element.get('posicio', 1) or 1
+        measure    = element.get('compas')    or 1
+        pentagrama = element.get('pentagrama') or 1
+        posicio    = element.get('posicio')
+        if posicio is None:
+            posicio = 0.0
+
+        all_measures = [el.get('compas', 1) for el in self._elements_map.values()
+                        if el.get('compas') is not None]
+        first_measure = min(all_measures) if all_measures else 1
+        ctrl_right = max(0, measure - first_measure)
+
+        prior_offsets = {
+            el.get('posicio', 0.0)
+            for el in self._elements_map.values()
+            if el.get('compas') == measure
+            and el.get('pentagrama') == pentagrama
+            and el.get('posicio', 0.0) < posicio
+        }
+        right_presses = len(prior_offsets)
+        alt_down      = max(0, pentagrama - 1)
 
         self.lbl_hint.setText(
-            f"► Compàs {measure}  ·  Pentagrama {pentagrama}  ·  Posició {int(posicio)}")
+            f"► Compàs {measure}  ·  Pentagrama {pentagrama}  "
+            f"·  Beat {right_presses + 1}")
         self.lbl_hint.setVisible(True)
 
-        if self.ms_hwnd:
-            self._start_navigation(measure, int(posicio))
-        else:
-            # MuseScore encara carregant — desa navegació pendent
-            self._pending_nav = (measure, int(posicio))
+        logger.debug(
+            f"Navegació → compas={measure}, pentagrama={pentagrama}, "
+            f"offset={posicio:.2f} | ctrl_right={ctrl_right}, "
+            f"right={right_presses}, alt_down={alt_down}")
 
-    def _start_navigation(self, measure: int, position: int):
+        if self.ms_hwnd:
+            self._start_navigation(ctrl_right, right_presses, alt_down)
+        else:
+            self._pending_nav = (ctrl_right, right_presses, alt_down)
+
+    def _start_navigation(self, ctrl_right: int, right_presses: int, alt_down: int):
         if not self.ms_hwnd:
             return
         if self._nav_thread and self._nav_thread.isRunning():
             self._nav_thread.terminate()
-        self._nav_thread = NavigationThread(self.ms_hwnd, measure, position)
+        self._nav_thread = NavigationThread(
+            self.ms_hwnd, ctrl_right, right_presses, alt_down)
         self._nav_thread.start()
 
     # ── Neteja ──────────────────────────────────────────────────────────────

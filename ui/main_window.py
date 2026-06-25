@@ -3,7 +3,7 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
                               QSplitter, QFileDialog, QMessageBox, QPushButton,
                               QLabel)
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QIcon, QCloseEvent
 from ui.image_panel import ImagePanel
 from ui.score_panel import ScorePanel
 from ui.error_panel import ErrorPanel
@@ -371,3 +371,8 @@ class MainWindow(QMainWindow):
     def on_error_selected(self, element_id: int):
         """Quan es prem 'Veure'l' a un error, naveguem al compàs a MuseScore."""
         self.score_panel.highlight_element(element_id)
+
+    def closeEvent(self, event: QCloseEvent):
+        """Tanca MuseScore en sortir de l'app per evitar processos orfes."""
+        self.score_panel.clear()
+        event.accept()

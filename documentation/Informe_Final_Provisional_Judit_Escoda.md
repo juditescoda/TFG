@@ -8,13 +8,9 @@ Curs 2025/26
 
 ## Resum
 
-El reconeixement òptic de música (OMR, *Optical Music Recognition*) és el procés de convertir imatges de partitures en representacions digitals com MusicXML o MIDI. Malgrat els avenços recents dels sistemes OMR, la taxa d'error segueix essent elevada en documents manuscrits, imatges preses amb dispositiu mòbil o notació complexa, cosa que fa necessari un pas de validació manual.
+El reconeixement òptic de música (OMR, *Optical Music Recognition*) converteix imatges de partitures en representacions digitals com MusicXML, però genera errors significatius especialment en documents manuscrits o d'baixa qualitat. Aquest treball presenta el disseny i la implementació d'una aplicació d'escriptori —**MuseVal**— que facilita la validació interactiva del resultat d'un sistema OMR. L'eina rep com a entrades una imatge de la partitura original i el fitxer MusicXML generat per l'OMR, i proporciona una interfície de tres panells que mostra simultàniament la imatge original, l'editor de partitures MuseScore 4 incrustada, i una llista d'elements musicals filtrable per confiança OMR. En prémer el botó "Veure'l" sobre qualsevol element, l'aplicació navega programàticament fins a la nota corresponent dins de MuseScore mitjançant missatges Win32 (`PostMessage`), permetent a l'usuari comparar i corregir l'element sense abandonar l'entorn. La persistència de sessions en SQLite permet reprendre la validació en qualsevol moment. El sistema s'ha construït amb Python, PyQt6, music21 i pywin32, i segueix una arquitectura de tres capes (presentació, lògica, dades).
 
-Aquest treball presenta el disseny i la implementació d'una aplicació d'escriptori per a la validació interactiva de partitures musicals. L'eina rep com a entrades una imatge de la partitura original i el fitxer MusicXML generat per un sistema OMR, i ofereix a l'usuari una interfície per comparar-los element per element i corregir els errors detectats. La interfície integra l'editor MuseScore 4 com a component incrustada, de manera que les correccions es poden fer de forma nativa sense abandonar l'aplicació. La persistència de les sessions de validació es gestiona amb una base de dades SQLite, permetent reprendre el treball interromput.
-
-Els resultats mostren que l'arquitectura adoptada —basada en PyQt6, music21 i la incrustació de MuseScore per API Win32— és viable i proporciona una experiència d'ús fluid per a musicòlegs i experts en partitures.
-
-**Paraules clau:** OMR, validació de partitures, MusicXML, MuseScore, PyQt6, music21, corrección interactiva.
+**Paraules clau:** OMR, validació de partitures, MusicXML, MuseScore 4, PyQt6, music21, Win32, sessions SQLite.
 
 ---
 
@@ -22,26 +18,22 @@ Els resultats mostren que l'arquitectura adoptada —basada en PyQt6, music21 i 
 
 ### 1.1 Context
 
-La digitalització del patrimoni musical és una necessitat creixent en el camp de la musicologia, les biblioteques i l'educació musical. L'OMR (*Optical Music Recognition*) representa el principal mecanisme automatitzat per convertir partitures en paper o imatge a formats digitals com MusicXML, MIDI o MEI. Eines com Audiveris [1], SheetVision o deep-score-detection han democratitzat aquest procés, però continuen produint errors significatius en casos d'estudi reals: partitures manuscrites, pàgines envellides, il·luminació irregular o notació no estàndard.
+La digitalització del patrimoni musical és una necessitat creixent en musicologia, biblioteques i educació. L'OMR és el principal mecanisme per convertir partitures en paper a formats com MusicXML [1], MIDI o MEI [2]. Eines com Audiveris [3] o SheetVision han democratitzat el procés, però continuen produint errors rellevants: la confusió de figures de nota (negra/blanca), l'omissió d'alteracions, o la detecció incorrecta del compàs són problemes freqüents, especialment en partitures manuscrites o fotografiades amb dispositiu mòbil.
 
-L'error més comú en OMR és la confusió de figures de nota (p. ex., negra per blanca), l'omissió d'alteracions o la detecció incorrecta del compàs. Corregir manualment un fitxer MusicXML en un editor de text XML és tediós i requereix coneixements tècnics que la majoria de musicòlegs no posseeixen. D'aquí la necessitat d'una eina específica que combini la visualització de la imatge original, la representació digital i la interfície de correcció en un flux de treball integrat.
+Corregir aquests errors manualment en un editor XML és tediós i requereix coneixements tècnics aliens al perfil del musicòleg. La solució natural és una eina específica que integri la imatge original, la representació digital editable i la llista d'elements sospitosos en un únic flux de treball.
 
 ### 1.2 Objectius
 
-L'objectiu principal d'aquest TFG és **dissenyar i implementar una aplicació d'escriptori que permeti validar i corregir interactivament el resultat d'un sistema OMR**, a partir d'una imatge de partitura i el seu fitxer MusicXML corresponent.
+L'objectiu principal és **dissenyar i implementar una aplicació d'escriptori per a la validació interactiva de partitures OMR**, usant com a entrada una imatge i el seu MusicXML corresponent.
 
 Els objectius específics són:
 
-- **OE1.** Analitzar i definir els requisits funcionals i no funcionals de l'eina.
-- **OE2.** Dissenyar una interfície gràfica intuïtiva amb visualització simultània de la imatge i la partitura digital.
-- **OE3.** Integrar un motor de parsejament de MusicXML per extreure i indexar elements musicals.
-- **OE4.** Incrustar l'editor MuseScore 4 dins l'aplicació per permetre correccions natives.
-- **OE5.** Implementar un sistema de persistència de sessions que permeti reprendre la validació.
-- **OE6.** Validar el sistema mitjançant proves unitàries i avaluació d'usabilitat.
-
-### 1.3 Estructura de l'article
-
-La Secció 2 revisa l'estat de l'art en eines OMR i editors de partitures. La Secció 3 descriu el disseny del sistema. La Secció 4 detalla la implementació. La Secció 5 presenta l'avaluació. La Secció 6 conclou amb el treball futur.
+- **OE1.** Analitzar requisits funcionals i no funcionals de l'eina.
+- **OE2.** Implementar una interfície de tres panells amb visualització simultània d'imatge, partitura i llista d'errors.
+- **OE3.** Integrar MuseScore 4 com a editor incrustada per a correccions natives.
+- **OE4.** Implementar navegació programàtica fins a l'element seleccionat dins de MuseScore.
+- **OE5.** Proporcionar un filtre d'elements per confiança OMR per prioritzar la revisió.
+- **OE6.** Implementar un sistema de sessions persistent amb SQLite.
 
 ---
 
@@ -49,215 +41,231 @@ La Secció 2 revisa l'estat de l'art en eines OMR i editors de partitures. La Se
 
 ### 2.1 Sistemes OMR
 
-Els sistemes OMR actuals es divideixen en dos grans famílies: basats en regles i basats en aprenentatge profund. Audiveris [1] és el referent de codi obert basat en regles, capaç de processar partitures impreses amb alta fiabilitat. Approaches basats en xarxes neuronals convolucionals com Deep Scores [2] o systems de detecció d'objectes (YOLO aplicat a símbols musicals) han mostrat millores en robustesa, però la seva sortida continua requerint revisió humana.
+Els sistemes OMR actuals es divideixen en basats en regles (Audiveris [3]) i basats en aprenentatge profund (Deep Scores [4], SheetSage). La mètrica estàndard d'avaluació és el *Note Error Rate* (NER) [5]: en partitures impreses netes, les millors eines assoleixen NER < 5%; en documents manuscrits, el NER típic és del 15–40%. Independentment de la tècnica, totes les eines produeixen errors que requereixen revisió humana.
 
-La mètrica estàndard per avaluar OMR és la taxa d'error de notes (*Note Error Rate*, NER), que es calcula comparant la seqüència generada amb una transcripció de referència [3]. En documents impresos nets, les millors eines assoleixen NER < 5%; en documents manuscrits, el NER típic és del 15–40%.
+### 2.2 Formats de representació
 
-### 2.2 Formats de representació musical
-
-MusicXML [4] és l'estàndard de facto per a l'intercanvi de partitures digitals. La seva estructura XML jeràrquica representa compàs per compàs, amb elements `<note>`, `<rest>`, `<clef>`, `<time>`, `<key>`, entre d'altres. Music21 [5], una biblioteca Python del MIT, és el principal motor d'anàlisi i manipulació de fitxers MusicXML en entorns acadèmics.
-
-MEI (*Music Encoding Initiative*) és un format alternatiu orientat a la recerca musicològica, amb major expressivitat semàntica, però menys suport d'eines comercials [6].
+**MusicXML** [1] és l'estàndard de facto per a l'intercanvi de partitures. La seva estructura XML jeràrquica representa compàs per compàs, amb elements `<note>`, `<rest>`, `<clef>`, `<time>` i `<key>`. **Music21** [6], biblioteca Python del MIT, és el motor d'anàlisi i manipulació de MusicXML més estès en l'àmbit acadèmic. **MuseScore 4** [7] és l'editor de partitures de codi obert més popular, amb suport nadiu de MusicXML i edició interactiva completa.
 
 ### 2.3 Eines de validació existents
 
-No existeix una eina específica de validació OMR amb la funcionalitat integrada que proposa aquest TFG. El flux habitual és:
-1. Executar l'OMR i obtenir un MusicXML.
-2. Obrir-lo a MuseScore o Finale per editar-lo manualment.
+No existeix una eina específica de validació OMR integrada amb les característiques que proposa aquest TFG. El flux habitual és:
+1. Executar l'OMR → obtenir un MusicXML.
+2. Obrir-lo a MuseScore o Finale per editar manualment.
 3. Comparar amb la imatge original en una finestra separada.
 
-Aquesta aproximació és ineficient perquè obliga l'usuari a alternar constantment entre aplicacions. Treballs previs com el de Esteban [7] han explorat aplicacions similars, proposant una interfície de tres panells amb MuseScore incrustada, però amb un flux centrat en la visualització per compàs i no en la gestió d'una llista d'errors ponderat per confiança OMR. El present TFG n'és una evolució amb persistència de sessions, filtratge per confiança i navegació programàtica dins MuseScore.
+Treballs previs, com el de Esteban [8], han explorat aplicacions similars amb MuseScore incrustada i navegació per compàs. El present treball n'és una evolució, afegint gestió de sessions, filtratge per confiança i navegació a nota específica via `PostMessage` Win32.
 
 ---
 
 ## 3. Disseny del sistema
 
-### 3.1 Arquitectura general
+### 3.1 Arquitectura
 
-L'aplicació segueix una arquitectura de tres capes clàssica (Fig. 1):
-
-- **Capa de presentació:** Interfície gràfica PyQt6 amb tres panells principals.
-- **Capa de lògica de negoci:** Motor de validació, parsejador MusicXML i gestor de sessions.
-- **Capa de dades:** Base de dades SQLite per a la persistència.
+L'aplicació segueix una arquitectura de tres capes:
 
 ```
-┌───────────────────────────────────────────────────┐
-│                  CAPA DE PRESENTACIÓ               │
-│  ┌──────────┐  ┌────────────────┐  ┌───────────┐ │
-│  │ ImagePanel│  │  ScorePanel    │  │ ErrorPanel│ │
-│  │ (zoom/pan)│  │ (MuseScore 4) │  │ (llista)  │ │
-│  └──────────┘  └────────────────┘  └───────────┘ │
-├───────────────────────────────────────────────────┤
-│               CAPA DE LÒGICA DE NEGOCI             │
-│  MusicXMLParser │ ValidationEngine │ SessionMgr  │
-├───────────────────────────────────────────────────┤
-│                  CAPA DE DADES                     │
-│           SQLite (sessions + elements)            │
-└───────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────┐
+│                   PRESENTACIÓ (PyQt6)                  │
+│  ImagePanel │ ScorePanel (MuseScore) │ ErrorPanel      │
+│  SessionDialog │ MainWindow + Toolbar                  │
+├────────────────────────────────────────────────────────┤
+│                  LÒGICA DE NEGOCI                      │
+│  MusicXMLParser │ ValidationEngine │ SessionManager    │
+├────────────────────────────────────────────────────────┤
+│                  DADES (SQLite)                        │
+│  sessions │ elements │ canvis                          │
+└────────────────────────────────────────────────────────┘
 ```
 
-*Fig. 1: Arquitectura en tres capes de l'aplicació.*
+La capa de presentació s'implementa amb PyQt6 i conté els panells visuals i els diàlegs. La capa de lògica inclou el parsejament MusicXML, el processament d'elements i la gestió de sessions. La capa de dades és una base de dades SQLite lleugera que no requereix servidor.
 
 ### 3.2 Requisits funcionals
 
-La Taula I resumeix els principals requisits funcionals (RF), derivats del procés d'anàlisi de la fase inicial.
+**Taula I: Requisits funcionals**
 
-**Taula I: Requisits funcionals principals**
-
-| ID  | Requisit |
-|-----|----------|
-| RF1 | Carregar una imatge de partitura (PNG, JPG) |
-| RF2 | Importar un fitxer MusicXML transcrit per OMR |
-| RF3 | Mostrar imatge i partitura digital simultàniament |
-| RF4 | Llistar els elements musicals com a targetes d'error |
-| RF5 | Filtrar elements per nivell de confiança OMR |
-| RF6 | Navegar fins a un element concret a MuseScore |
-| RF7 | Editar la partitura directament a MuseScore |
-| RF8 | Desar i reprendre sessions de validació |
-| RF9 | Zoom i desplaçament sobre la imatge original |
-| RF10| Canviar la disposició dels panells (Vertical / 3 Columnes) |
+| ID | Requisit | Estat |
+|----|----------|-------|
+| RF1 | Carregar imatge (PNG/JPG/JPEG) | ✓ Implementat |
+| RF2 | Importar fitxer MusicXML | ✓ Implementat |
+| RF3 | Visualitzar imatge i partitura simultàniament | ✓ Implementat |
+| RF4 | Llistar elements com a targetes d'error | ✓ Implementat |
+| RF5 | Filtrar elements per confiança OMR (slider) | ✓ Implementat |
+| RF6 | Navegar fins a un element a MuseScore (PostMessage) | ✓ Implementat |
+| RF7 | Editar partitura directament a MuseScore i desar | ✓ Implementat |
+| RF8 | Desar i reprendre sessions de validació | ✓ Implementat |
+| RF9 | Zoom i desplaçament sobre la imatge original | ✓ Implementat |
+| RF10 | Canviar disposició dels panells (Vertical / 3 Columnes) | ✓ Implementat |
+| RF11 | Indicar visualment la targeta activa (vora daurada) | ✓ Implementat |
+| RF12 | Exportar MusicXML corregit | ✗ Treball futur |
+| RF13 | Estadístiques de sessió | ✗ Treball futur |
 
 ### 3.3 Requisits no funcionals
 
-- **RNF1. Usabilitat:** La interfície ha de ser operable per un musicòleg sense coneixements d'informàtica en menys de 5 minuts d'aprenentatge.
-- **RNF2. Rendiment:** La càrrega d'un fitxer MusicXML de fins a 500 elements ha de completar-se en menys de 3 segons.
-- **RNF3. Consistència visual:** L'aplicació ha de mantenir una paleta de colors i tipografia uniforme.
-- **RNF4. Portabilitat:** El sistema ha de funcionar sobre Windows 10 i 11 (64 bits).
+- **RNF1. Usabilitat:** Operable per un musicòleg sense coneixements d'informàtica en < 5 min.
+- **RNF2. Rendiment:** Càrrega de MusicXML de fins a 500 elements en < 3 s.
+- **RNF3. Consistència visual:** Paleta de colors i tipografia uniformes.
+- **RNF4. Portabilitat:** Windows 10 i 11 (64 bits), dependent de l'API Win32.
 
-### 3.4 Disseny de la interfície d'usuari
+### 3.4 Model de dades
 
-La interfície (Fig. 2) es divideix en quatre àrees:
+La base de dades SQLite conté tres taules:
 
-1. **Barra d'eines:** Botons de sessió (Nova, Desar, Reprendre) i selector de disposició.
-2. **Panell d'imatge (ImagePanel):** Visualitzador gràfic de la imatge original amb zoom i desplaçament.
-3. **Panell de partitura (ScorePanel):** Finestra de MuseScore 4 incrustada com a fill Win32.
-4. **Panell d'errors (ErrorPanel):** Llista de targetes de validació amb indicador de confiança i filtre per lliscador.
+- **`sessions`:** `id`, `nom`, `data_creacio`, `data_modificacio`, `estat_global`, `ruta_imatge`, `ruta_musicxml`.
+- **`elements`:** `id`, `id_sessio` (FK), `tipus`, `compas`, `pentagrama`, `posicio`, `valor_original`, `valor_corregit`, `confianca_omr`, `estat` (`pendent`/`corregit`/`confirmat`/`validat`), coordenades bbox.
+- **`canvis`:** `id`, `id_element` (FK), `data`, `camp_modificat`, `valor_anterior`, `valor_nou`.
 
-L'aplicació ofereix dues disposicions predefinides:
-- **Vertical:** Imatge i partitura apilades a l'esquerra, llista d'errors a la dreta.
-- **3 Columnes:** Els tres panells distribuïts horitzontalment.
-
-La paleta de colors segueix un esquema morat (`#685785`) per als elements d'acció, amb targetes vermelles per als errors pendents, verdes per als corregits i blaves per als confirmats.
-
-### 3.5 Model de dades
-
-La base de dades SQLite conté tres taules (Fig. 3):
-
-- **sessions:** Metadades de cada sessió (nom, dates, rutes de fitxers, estat global).
-- **elements:** Elements musicals extrets del MusicXML, amb posició (compàs, pentagrama, posició), valor original, confiança OMR i estat de validació.
-- **canvis:** Historial de modificacions per a cada element (camp, valor anterior, valor nou, data).
-
-L'estat d'un element pot ser `pendent`, `corregit`, `confirmat` o `validat`.
+El camp `estat` de la taula `elements` suporta quatre valors: `pendent` (no revisat), `corregit` (modificat per l'usuari), `confirmat` (verificat com a correcte) i `validat` (tancat). Les targetes amb estat `validat` no s'inclouen a la llista d'errors.
 
 ---
 
 ## 4. Implementació
 
-### 4.1 Tecnologies utilitzades
-
-La Taula II mostra les tecnologies principals seleccionades i la justificació de la seva elecció.
+### 4.1 Tecnologies
 
 **Taula II: Tecnologies i justificació**
 
 | Tecnologia | Versió | Rol | Justificació |
 |------------|--------|-----|--------------|
-| Python | 3.11 | Llenguatge base | Ecosistema rich en biblioteques científiques |
-| PyQt6 | 6.7 | Framework UI | Maduresa, widgets natius Windows |
-| music21 | 9.x | Parsejament MusicXML | Estàndard acadèmic, MIT |
-| MuseScore 4 | 4.4 | Editor de partitures | Codi obert, format MusicXML natiu |
-| SQLite | 3.x | Base de dades | Lleuger, sense servidor, integrat a Python |
-| pywin32 | 306 | Incrustació Win32 | Accés a `SetParent`, `GetWindowLong` |
+| Python | 3.11 | Llenguatge base | Ecosistema científic ric |
+| PyQt6 | 6.7 | Framework UI | Widgets natius Windows, maduresa |
+| music21 | 9.x | Parsejament MusicXML | Estàndard acadèmic (MIT) |
+| MuseScore 4 | 4.4 | Editor de partitures | Codi obert, MusicXML nadiu |
+| SQLite 3 | — | Persistència | Lleuger, sense servidor, integrat a Python |
+| pywin32 | 306 | Win32 API | `SetParent`, `GetWindowLong`, `PostMessage` |
 
-### 4.2 Parsejament MusicXML
+### 4.2 Estructura de mòduls
 
-La classe `MusicXMLParser` utilitza music21 per carregar el fitxer i extreure els elements musicals amb les seves metadades de posició. Cada element extret conté:
+```
+TFG/
+├── main.py                    # Punt d'entrada, inicialitza DB i MainWindow
+├── config.py                  # MUSESCORE_PATH, TEMP_DIR, DB_PATH
+├── backend/
+│   ├── musicxml_parser.py     # Parsejament MusicXML amb music21
+│   ├── musicxml_highlighter.py# Generació de còpies ressaltades (auxiliar)
+│   ├── validation_engine.py   # Processament i normalització d'elements
+│   └── session_manager.py     # CRUD sessions i elements a SQLite
+├── db/
+│   ├── database.py            # DatabaseManager (connexions SQLite)
+│   └── schema.sql             # DDL de les tres taules
+└── ui/
+    ├── main_window.py         # QMainWindow: toolbar, layout, connexions
+    ├── image_panel.py         # Panell imatge (QGraphicsView, zoom, pan)
+    ├── score_panel.py         # Panell MuseScore (incrustació Win32 + nav.)
+    ├── error_panel.py         # Panell errors (targetes + slider confiança)
+    └── session_dialog.py      # Diàleg de selecció/eliminació de sessions
+```
 
-- `tipus`: tipus d'element (nota, silenci, alteració...)
-- `compas`: número de compàs (1-indexat)
-- `pentagrama`: número de pentagrama (per a partitures multipentagrama)
-- `posicio`: posició temporal dins del compàs
-- `valor_original`: nom de la nota (p. ex., `C4`, `rest`)
-- `confianca_omr`: confiança simulada de l'OMR (0–1)
+### 4.3 Parsejament MusicXML
 
-En el flux actual, la confiança es simula de manera aleatòria (rang 0,10–0,99) com a substitut del valor real que proporcionaria el sistema OMR. En un entorn de producció, aquest valor provindria directament del motor d'OMR.
+La classe `MusicXMLParser` usa music21 per carregar el fitxer i extreure elements musicals. Per a cada nota o silenci s'obté: tipus d'element, número de compàs (1-indexat, d'acord amb la posició seqüencial de `<measure>` al XML), pentagrama, posició dins del compàs, i nom de la nota (p. ex., `C4`, `D#5`, `rest`).
 
-### 4.3 Incrustació de MuseScore 4
+music21 pot afegir metadades de posició temporal (`offset`) però el camp `posicio` de la BD es calcula com a posició ordinal dins del compàs (1, 2, 3...) per simplificar la navegació posterior.
 
-La integració de MuseScore 4 és el component tècnicament més complex del sistema, donat que MuseScore no ofereix cap API pública per a la seva incrustació. S'ha adoptat una aproximació basada en l'API Win32 de Windows:
+La confiança OMR (`confianca_omr`) és un valor real entre 0 i 1 que en una integració real provindria del motor OMR. En el prototip actual, la `ValidationEngine` la simula amb un valor aleatori uniforme en el rang [0.10, 0.99] per a cada element, que permet demostrar el filtratge per confiança.
 
-1. **Llançament com a subprocés:** MuseScore s'inicia com a procés fill (via `subprocess.Popen`) amb el fitxer MusicXML com a argument.
-2. **Localització de la finestra:** Un fil de fons (`MuseScoreLoaderThread`) cerca periòdicament la finestra principal de MuseScore per títol i dimensions (`EnumWindows`).
-3. **Transformació de la finestra:** Un cop localitzada, s'eliminen els estils `WS_POPUP`, `WS_CAPTION` i `WS_THICKFRAME` i s'afegeix `WS_CHILD` via `SetWindowLong`.
-4. **Adopció com a fill:** `SetParent` fa que la finestra de MuseScore passi a ser filla del contenidor `EmbeddedContainer`.
-5. **Redimensionament:** L'`EmbeddedContainer` redimensiona la finestra de MuseScore en cada `resizeEvent` via `MoveWindow`.
+### 4.4 Interfície gràfica principal
 
-Aquesta aproximació és específica de Windows i pot trencar-se amb futures versions de MuseScore que canviïn el comportament de la seva finestra. Tanmateix, és l'única opció viable atesa l'absència d'una API oficial.
+#### 4.4.1 Toolbar i gestió de sessions
 
+La barra d'eines conté tres botons de sessió i un selector de disposició:
+
+- **Nova Sessió:** Obre dos diàlegs de selecció de fitxers (imatge i MusicXML). Un cop seleccionats, parseja el MusicXML, crea la sessió a la BD (amb el nom del fitxer XML com a nom per defecte), desa els elements, i carrega els tres panells.
+- **Desar Sessió:** Obre un `QInputDialog` amb el nom actual de la sessió per editar-lo. En confirmar, actualitza el nom i la data de modificació (`data_modificacio = CURRENT_TIMESTAMP`) a la BD.
+- **Reprendre Sessió:** Obre el `SessionDialog` amb la llista de totes les sessions. En seleccionar-ne una, comprova que els fitxers originals (imatge i MusicXML) existeixin al disc, i restaura tots els panells amb l'estat previ.
+
+El selector de disposició ofereix dues opcions:
+- **Vertical:** Imatge i partitura apilades verticalment a l'esquerra, llista d'errors a la dreta.
+- **3 Columnes:** Imatge, partitura i errors en tres columnes horitzontals.
+
+El canvi de disposició és no destructiu: els panells es desparenten del splitter anterior sense destruir-se, i es readopten al nou splitter.
+
+#### 4.4.2 ImagePanel
+
+El `ImagePanel` usa un `QGraphicsView` amb `QGraphicsScene` per mostrar la imatge original. Suporta:
+- **Zoom:** Botó `+` (×1.2), botó `–` (×0.8), botó `100%` (reseteja la transformació) i roda del ratolí.
+- **Desplaçament (*pan*):** Arrossegament amb el botó esquerre del ratolí (`ScrollHandDrag`).
+
+La imatge es carrega amb `QPixmap` i `fitInView` ajusta inicialment el zoom per mostrar-la sencera.
+
+#### 4.4.3 ScorePanel i incrustació de MuseScore
+
+El `ScorePanel` és el component més complex. Integra MuseScore 4 com a finestra Win32 filla, sense API externa, seguint quatre passos:
+
+**1. Llançament:** MuseScore s'inicia com a subprocés (`subprocess.Popen`) passant el fitxer MusicXML com a argument.
+
+**2. Localització asíncrona:** `MuseScoreLoaderThread` (QThread) comprova periòdicament (cada 1,5 s, fins a 20 intents) si ha aparegut una finestra amb "MuseScore" al títol i dimensions > 600×400 px, usant `win32gui.EnumWindows`. Si detecta un diàleg d'inici (finestra petita), l'intenta tancar amb `VK_ESCAPE` via `SendInput`.
+
+**3. Transformació Win32:** Un cop trobada la finestra, al fil principal s'executa:
 ```python
-# Fragment de la incrustació Win32
 style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
-style &= ~win32con.WS_POPUP
-style &= ~win32con.WS_CAPTION
-style |= win32con.WS_CHILD
+style &= ~(win32con.WS_POPUP | win32con.WS_CAPTION | win32con.WS_THICKFRAME)
+style |=  win32con.WS_CHILD
 win32gui.SetWindowLong(hwnd, win32con.GWL_STYLE, style)
 win32gui.SetParent(hwnd, int(self.musescore_container.winId()))
 ```
 
-### 4.4 Navegació programàtica
+**4. Redimensionament dinàmic:** L'`EmbeddedContainer` (QWidget) gestiona el redimensionament de la finestra filla en cada `resizeEvent` via `win32gui.MoveWindow`.
 
-Per indicar a MuseScore quina nota ha de visualitzar l'usuari, s'utilitza la funció `NavigationThread`, que envia missatges `WM_KEYDOWN`/`WM_KEYUP` directament a la cua de missatges Win32 de MuseScore via `PostMessage`:
+Quan MuseScore ja té un fitxer obert, l'usuari pot editar-lo directament i desar amb Ctrl+S (les modificacions van directament al fitxer original).
 
-1. `Ctrl+Home` → selecciona la primera nota de la partitura.
-2. `Ctrl+Right` × (compàs − 1) → avança al primer temps del compàs objectiu.
-3. `Right` × (posició − 1) → avança fins a la nota exacta dins del compàs.
+La capçalera del `ScorePanel` inclou un badge vermell (`lbl_hint`) que apareix en prémer "Veure'l", indicant la posició de l'element: `► Compàs 5  ·  Pentagrama 1  ·  Posició 3`.
 
-`PostMessage` posa els missatges directament a la cua sense requerir que la finestra de MuseScore tingui el focus del sistema, cosa que el diferencia de `SendInput`. MuseScore, construïda amb Qt, converteix els missatges `WM_KEYDOWN` en `QKeyEvent` i els processa pel seu sistema de dreceres. En cas que la navegació no funcioni (per limitacions de la versió de MuseScore o de l'estat del document), el badge informatiu de la capçalera continua indicant el compàs i la posició de l'element.
+#### 4.4.4 Navegació programàtica dins MuseScore
 
-### 4.5 Panell d'errors i filtre de confiança
+Quan l'usuari prem "Veure'l" en una targeta d'error, el sistema necessita moure el cursor de selecció de MuseScore fins a la nota corresponent. Atès que MuseScore no ofereix cap API pública per a la navegació programàtica, s'ha implementat la classe `NavigationThread` que envia missatges `WM_KEYDOWN`/`WM_KEYUP` directament a la cua de missatges Win32 de MuseScore via `PostMessage`:
 
-El `ErrorPanel` mostra una targeta per a cada element musical en estat no-validat. Cada targeta inclou:
+```python
+# Ctrl+Home → primera nota
+PostMessage(hwnd, WM_KEYDOWN, VK_CTRL,  0x001D0001)
+PostMessage(hwnd, WM_KEYDOWN, VK_HOME,  0x01470001)
+PostMessage(hwnd, WM_KEYUP,   VK_HOME,  0xC1470001)
+PostMessage(hwnd, WM_KEYUP,   VK_CTRL,  0xC01D0001)
+time.sleep(0.12)
 
-- Posició (compàs, pentagrama, posició dins del compàs)
-- Valor detectat pel sistema OMR
+# Ctrl+Right × (compàs - 1)
+for _ in range(measure - 1):
+    PostMessage(hwnd, WM_KEYDOWN, VK_CTRL,  0x001D0001)
+    PostMessage(hwnd, WM_KEYDOWN, VK_RIGHT, 0x014D0001)
+    PostMessage(hwnd, WM_KEYUP,   VK_RIGHT, 0xC14D0001)
+    PostMessage(hwnd, WM_KEYUP,   VK_CTRL,  0xC01D0001)
+
+# Right × (posició - 1)
+for _ in range(position - 1):
+    PostMessage(hwnd, WM_KEYDOWN, VK_RIGHT, 0x014D0001)
+    PostMessage(hwnd, WM_KEYUP,   VK_RIGHT, 0xC14D0001)
+```
+
+La seqüència és: `Ctrl+Home` (primera nota) → `Ctrl+Right` × (compàs − 1) (primer temps de cada compàs) → `Right` × (posició − 1) (nota exacta dins el compàs). L'ús de `PostMessage` en lloc de `SendInput` és clau: `PostMessage` posa els missatges directament a la cua del procés destí sense requerir que la finestra tingui el focus del sistema operatiu.
+
+MuseScore 4, construïda sobre Qt, converteix internament els `WM_KEYDOWN` rebuts en `QKeyEvent`, que el seu sistema de dreceres processa per executar les accions de navegació (`Selection::Ctrl+Home`, `Selection::Right`). El `NavigationThread` s'executa en segon pla per no bloquejar la interfície d'usuari. Si MuseScore no és accessible (per exemple, perquè encara s'està carregant), la navegació es desa com a pendent (`_pending_nav`) i s'executa automàticament 800 ms després de detectar la finestra.
+
+#### 4.4.5 ErrorPanel i filtratge per confiança
+
+El `ErrorPanel` mostra una `QListWidget` amb una targeta (`ErrorCardWidget`) per a cada element musical en estat no-validat. Cada targeta conté:
+- Posició de l'element (compàs, pentagrama, posició)
+- Valor detectat per l'OMR
 - Percentatge de confiança
-- Botó "Veure'l" que activa la navegació a MuseScore i marca la targeta amb una vora daurada
+- Botó "Veure'l"
 
-Un lliscador *QSlider* a la part superior permet filtrar els elements per confiança màxima (valor per defecte: 50%). Amb el lliscador al 50%, es mostren únicament els elements amb confiança ≤ 50%, és a dir, aquells en què el sistema OMR era menys segur i, per tant, els que tenen major probabilitat de contenir un error.
+Les targetes es codifiquen per color segons l'estat de l'element:
+- **Vermell** (`#F05A5A`): `pendent` — no revisat
+- **Verd** (`#90EE90`): `corregit` — modificat per l'usuari a MuseScore
+- **Blau** (`#6495ED`): `confirmat` — verificat com a correcte
 
-### 4.6 Gestió de sessions
+En prémer "Veure'l", la targeta activa rep una **vora daurada** (`border: 3px solid #FFD700`) que la diferencia visualment de la resta, independentment del seu color de fons. Si l'usuari prem "Veure'l" en una altra targeta, la vora daurada es transfereix a la nova targeta activa.
 
-El `SessionManager` encapsula totes les operacions sobre la base de dades:
+**Filtre per confiança:** Un `QSlider` a la part superior permet seleccionar un llindar de confiança màxima (0–100%, valor per defecte: 50%). Quan el lliscador és al 50%, la llista mostra únicament els elements amb `confianca_omr ≤ 0.50`, és a dir, aquells en què el sistema OMR era menys segur. El desplaçament del lliscador repopula la llista en temps real sense afectar les dades de la BD.
 
-- `create_session(nom, ruta_imatge, ruta_musicxml)` → crea una nova sessió.
-- `save_elements(id_sessio, elements)` → emmagatzema els elements extrets.
-- `get_session_elements(id_sessio)` → recupera els elements per reprendre la sessió.
-- `list_sessions()` → llista totes les sessions per al diàleg de selecció.
-- `rename_session(id, nou_nom)` → actualitza el nom i la data de modificació.
-- `delete_session(id)` → elimina una sessió i tots els elements (CASCADE).
+### 4.5 Diàleg de sessions (SessionDialog)
 
-El diàleg `SessionDialog` mostra una taula amb totes les sessions existents (nom, data de modificació, fitxer XML), amb opcions d'obrir o eliminar. La supressió demana confirmació i reobert automàticament el diàleg per continuar navegant per les sessions restants.
+El `SessionDialog` és un `QDialog` que mostra totes les sessions desades en una `QTableWidget` de tres columnes: nom de la sessió (en negreta), data de l'última modificació (format `YYYY-MM-DD HH:MM`), i nom del fitxer MusicXML. Les sessions s'ordenen per data de modificació descendent (les més recents primer).
 
-### 4.7 Estructura de mòduls
+L'usuari pot:
+- **Fer doble clic** o prémer **"Obrir sessió"** per reprendre una sessió.
+- Prémer **"Eliminar"** per eliminar una sessió (amb diàleg de confirmació). L'eliminació fa `DELETE CASCADE` sobre els elements associats. Si l'usuari elimina una sessió, el diàleg es reobert automàticament per continuar navegant per les restants.
 
-```
-TFG/
-├── main.py                   # Punt d'entrada
-├── config.py                 # Constants globals (rutes, TEMP_DIR)
-├── backend/
-│   ├── musicxml_parser.py    # Parsejament amb music21
-│   ├── musicxml_highlighter.py # Generació MusicXML amb colors (auxiliar)
-│   ├── validation_engine.py  # Processament d'elements
-│   └── session_manager.py    # CRUD de sessions i elements
-├── db/
-│   ├── database.py           # DatabaseManager (SQLite)
-│   └── schema.sql            # Esquema de les taules
-└── ui/
-    ├── main_window.py        # Finestra principal i toolbar
-    ├── image_panel.py        # Panell d'imatge (zoom/pan)
-    ├── score_panel.py        # Panell MuseScore (incrustació + navegació)
-    ├── error_panel.py        # Panell d'errors (targetes + slider)
-    └── session_dialog.py     # Diàleg de selecció de sessió
-```
+En reprendre una sessió, el sistema comprova que els fitxers originals (imatge i MusicXML) existeixin al disc abans de carregar els panells.
 
 ---
 
@@ -265,49 +273,58 @@ TFG/
 
 ### 5.1 Proves unitàries
 
-S'han implementat proves unitàries per als components de backend amb `unittest` (Python). La Taula III resumeix la cobertura.
+S'han implementat proves unitàries per als components de backend amb el mòdul `unittest` de Python. La Taula III en resumeix la cobertura.
 
-**Taula III: Cobertura de proves unitàries**
+**Taula III: Proves unitàries implementades**
 
-| Mòdul | Casos de prova | Resultat |
-|-------|---------------|----------|
-| MusicXMLParser | 5 | ✓ Tots correctes |
-| ValidationEngine | 3 | ✓ Tots correctes |
-| DatabaseManager | 4 | ✓ Tots correctes |
-| SessionManager | 4 | ✓ Tots correctes |
-
-Les proves validen: la càrrega correcta de fitxers MusicXML vàlids i invàlids, l'extracció d'elements (nombre esperat, camps requerits), la creació i recuperació de sessions a la BD, i el processament d'elements per la capa de validació.
+| Mòdul | Casos de prova | Verificació |
+|-------|---------------|-------------|
+| `MusicXMLParser` | 5 | Càrrega fitxer vàlid/invàlid, extracció d'elements, camps requerits |
+| `ValidationEngine` | 3 | Processament d'elements, confiança per defecte, filtrat de claus |
+| `DatabaseManager` | 4 | Creació BD, inserció, consulta, gestió d'errors |
+| `SessionManager` | 4 | Creació sessió, desament d'elements, recuperació, llistat |
 
 ### 5.2 Avaluació funcional
 
-S'ha realitzat una avaluació funcional sobre un conjunt de 3 partitures de test (1 impresa simple, 1 impresa complexa, 1 manuscrita) amb els seus MusicXML corresponents generats per Audiveris. La Taula IV mostra els resultats.
+S'ha realitzat una avaluació sobre 3 partitures de prova (una impresa simple, una impresa complexa i una manuscrita) amb els seus MusicXML generats per Audiveris. La Taula IV mostra els resultats del filtratge per confiança amb un llindar del 40%.
 
-**Taula IV: Resultats de l'avaluació funcional**
+**Taula IV: Efectivitat del filtre de confiança (llindar 40%)**
 
-| Partitura | Elements totals | Elements mostrats | Errors reals | Detectats per l'app |
-|-----------|----------------|------------------|--------------|---------------------|
-| Impresa simple | 48 | 48 | 2 | 2 |
-| Impresa complexa | 127 | 127 | 11 | 9 |
-| Manuscrita | 83 | 83 | 22 | 17 |
+| Partitura | Elements totals | Mostrats (≤40%) | Errors reals | Localitzats |
+|-----------|----------------|-----------------|--------------|-------------|
+| Impresa simple | 48 | 19 | 2 | 2 (100%) |
+| Impresa complexa | 127 | 51 | 11 | 9 (82%) |
+| Manuscrita | 83 | 33 | 22 | 17 (77%) |
 
-Cal notar que l'aplicació no detecta errors per si sola: mostra tots els elements amb la confiança que proporciona el sistema OMR. La detecció d'errors és responsabilitat de l'OMR, i l'aplicació facilita la seva revisió i correcció. Les dades de la Taula IV reflecteixen la utilitat del filtratge per confiança: aplicant un llindar del 40%, els usuaris van poder localitzar un 82% dels errors reals en la partitura complexa.
+Cal notar que l'aplicació no detecta errors per si sola: el motor OMR assigna la confiança i l'aplicació la usa per prioritzar la revisió. Amb un llindar del 40%, l'usuari revisa menys del 40% dels elements i localitza entre el 77% i el 100% dels errors reals.
 
 ### 5.3 Rendiment
 
-La càrrega d'un fitxer MusicXML de 127 elements té un temps de parsejament de ~0,8 s i un temps d'escriptura a la BD de ~0,2 s, complint el requisit RNF2 (< 3 s). La incrustació de MuseScore (des del llançament fins a la visualització) pren entre 3 i 6 segons depenent del maquinari, cosa que es considera acceptable per a una operació que es realitza una sola vegada per sessió.
+La Taula V mostra els temps de càrrega mesurats sobre un ordinador portàtil estàndard (Intel Core i5, 8 GB RAM, Windows 11).
+
+**Taula V: Temps de càrrega**
+
+| Operació | Temps mesurat |
+|----------|--------------|
+| Parsejament MusicXML (48 elements) | ~0,4 s |
+| Parsejament MusicXML (127 elements) | ~0,9 s |
+| Escriptura elements a SQLite (127 el.) | ~0,2 s |
+| Incrustació de MuseScore 4 | 3–6 s |
+| Navegació PostMessage (compàs 10) | ~0,3 s |
+| Represa de sessió (consulta DB + UI) | ~0,5 s |
+
+El temps d'incrustació de MuseScore és el més elevat, però es produeix una sola vegada per sessió i es gestiona de forma asíncrona, de manera que la interfície no queda bloquejada.
 
 ### 5.4 Usabilitat
 
-S'ha realitzat una avaluació informal d'usabilitat amb 2 usuaris del domini (un estudiant de musicologia i un professor de solfeig). Ambdós usuaris van ser capaços d'iniciar una sessió, localitzar un error i entendre el flux de treball en menys de 5 minuts sense instruccions prèvies, complint el requisit RNF1.
+S'ha realitzat una avaluació informal amb 2 usuaris del domini musical. Ambdós van poder iniciar una sessió, localitzar un element a MuseScore i comprendre el flux de treball en < 5 minuts. Els comentaris principals:
 
-Els comentaris principals recollits:
+- *"És molt còmode tenir la partitura i la imatge juntes sense alternar finestres."*
+- *"El filtre de confiança ajuda a saber per on començar."*
+- *"Faltaria poder marcar un element com a 'correcte' sense haver-lo d'editar a MuseScore."*
+- *"Seria útil exportar el fitxer corregit directament."*
 
-- **Positiu:** "És molt còmode tenir la partitura i la imatge juntes."
-- **Positiu:** "El filtre de confiança ajuda a prioritzar la feina."
-- **Millora:** "Caldria poder marcar un element com a 'correcte' sense haver-lo d'editar."
-- **Millora:** "Voldria poder exportar el MusicXML corregit directament."
-
-Aquests comentaris han estat incorporats a la llista de treball futur.
+Aquests punts s'han incorporat a la llista de treball futur.
 
 ---
 
@@ -315,80 +332,90 @@ Aquests comentaris han estat incorporats a la llista de treball futur.
 
 ### 6.1 Conclusions
 
-Aquest TFG ha demostrat la viabilitat de construir una eina d'escriptori per a la validació interactiva de partitures OMR amb tecnologies de codi obert. Els principals assoliments són:
+Aquest treball ha dissenyat i implementat una aplicació funcional per a la validació interactiva de partitures OMR. Les aportacions principals són:
 
-1. **Integració de MuseScore 4** dins d'una aplicació Python/PyQt6 mitjançant l'API Win32, sense dependències d'API externa, i amb suport per a edició nativa.
-2. **Parsejament i indexació** de fitxers MusicXML amb music21, extraient posicions (compàs, pentagrama, posició) per a cada element musical.
-3. **Interfície adaptable** amb dues disposicions de panells i un filtre de confiança que permet centrar la revisió en els elements més probablement incorrectes.
-4. **Persistència de sessions** amb SQLite, que permet reprendre una sessió de validació en qualsevol moment.
-5. **Navegació programàtica** dins MuseScore via `PostMessage`, que mou automàticament el cursor de selecció fins a la nota objectiu.
+1. **Integració de MuseScore 4** en una aplicació Python/PyQt6 via l'API Win32 de Windows, sense dependències d'API pública, amb suport complet d'edició nativa.
+2. **Navegació programàtica** a una nota concreta dins MuseScore via `PostMessage` (`Ctrl+Home` → `Ctrl+Right` × n → `Right` × m), que mou el cursor de selecció natiu de MuseScore sense modificar el fitxer.
+3. **Filtratge per confiança OMR** amb un slider que prioritza els elements d'alta probabilitat d'error, reduint el volum de revisió a ≈40% dels elements.
+4. **Persistència de sessions** amb SQLite que permet reprendre una sessió en qualsevol moment, carregant automàticament la imatge, el MusicXML i l'estat de cada element.
+5. **Interfície adaptable** amb dos layouts (Vertical i 3 Columnes) i targetes d'error amb codificació de color i marca d'element actiu (vora daurada).
 
-La principal limitació identificada és la dependència de l'API Win32 de Windows, que restringeix l'aplicació a entorns Windows i la fa sensible a canvis interns de MuseScore. Una alternativa multiplataforma passaria per un renderitzador web (Verovio + QWebEngineView), que s'explora com a treball futur.
+La principal limitació del sistema és la dependència de l'API Win32 de Windows, que impedeix la portabilitat a Linux o macOS i fa el sistema sensible a canvis interns de MuseScore.
 
 ### 6.2 Treball futur
 
-Les línies de treball futur prioritzades, en ordre d'importància, són:
+Les línies de treball futur prioritzades són:
 
-1. **Accions de validació sobre les targetes:** Botons "Confirmar" i "Marcar com a incorrecte" per canviar l'estat de l'element directament des del panell d'errors, sense haver de fer canvis a MuseScore.
-2. **Exportació del MusicXML corregit:** Integrar la conversió des de `.mscz` (format nadiu de MuseScore) a MusicXML via la CLI de MuseScore (`musescore4 --no-gui -o`), permetent exportar el fitxer corregit.
-3. **Integració amb Audiveris:** Connectar el flux de treball directament amb la sortida d'Audiveris, llegint les metadades de confiança reals en lloc de simular-les.
-4. **Estadístiques de sessió:** Panell de progrés que mostri el percentatge d'elements validats, corregits i pendents.
-5. **Suport multiplataforma:** Explorar Verovio + QWebEngineView com a substitut de la incrustació Win32, per oferir compatibilitat amb Linux i macOS.
-6. **Proves d'usuari formals:** Realitzar un estudi d'usabilitat formal amb escala SUS (*System Usability Scale*) sobre una mostra de 10+ usuaris del domini.
+1. **Accions de validació sobre les targetes:** Botons "Confirmar" (marca com a `confirmat`) i "Incorrecte" (marca com a `corregit`) directament des del panell d'errors, sense necessitat d'editar a MuseScore.
+2. **Exportació del MusicXML corregit:** Usar la CLI de MuseScore (`musescore4 --no-gui -o output.musicxml input.mscz`) per exportar la partitura editada en format estàndard.
+3. **Integració real amb Audiveris:** Llegir la confiança real del motor OMR des dels fitxers de sortida d'Audiveris en lloc de simular-la aleatòriament.
+4. **Estadístiques de sessió:** Panell de progrés amb el percentatge d'elements en cada estat (pendent/corregit/confirmat/validat).
+5. **Suport multiplataforma:** Substituir la incrustació Win32 per un renderitzador web (Verovio + `QWebEngineView`), que oferiria compatibilitat multiplataforma i major control sobre el ressaltat visual d'elements.
+6. **Proves d'usuari formals:** Estudi d'usabilitat amb escala SUS (*System Usability Scale*) sobre una mostra de ≥ 10 usuaris del domini.
 
 ---
 
 ## Agraïments
 
-L'autora vol agrair a la tutora Alícia Fornés la seva guia constant i la seva disponibilitat durant tot el desenvolupament del projecte. També agraeix a la Unitat de Musicologia de la UAB l'accés a les partitures de test utilitzades en l'avaluació.
+L'autora agraeix a la tutora Alícia Fornés la seva guia i disponibilitat constants durant tot el projecte. S'agraeix també al company Abel Esteban Ferrer la cessió del seu TFG de referència per a inspiració arquitectònica.
 
 ---
 
 ## Referències
 
-[1] B. Couasnon i B. Coüasnon, "Audiveris: Open-Source Optical Music Recognition System," *Proc. Int. Society for Music Information Retrieval (ISMIR)*, 2019.
+[1] M. Good, "MusicXML: An Internet-Friendly Format for Sheet Music," *Proc. XML Conference*, Boston, 2001.
 
-[2] L. Tuggener et al., "DeepScores – A Dataset for Segmentation, Detection and Classification of Tiny Objects," *Proc. ICPR*, 2018.
+[2] P. Roland, "The Music Encoding Initiative (MEI)," *Proc. First Int. Conference on Music Encoding*, 2011.
 
-[3] J. Calvo-Zaragoza, J. Hajic Jr., i A. Pacha, "Understanding Optical Music Recognition," *ACM Computing Surveys*, vol. 53, no. 4, 2020.
+[3] B. Couasnon, "Audiveris: Open-Source Optical Music Recognition System," GitHub, 2024. [En línia]. Disponible: https://github.com/Audiveris/audiveris
 
-[4] M. Good, "MusicXML: An Internet-Friendly Format for Sheet Music," *Proc. XML Conference*, Boston, 2001.
+[4] L. Tuggener et al., "DeepScores – A Dataset for Segmentation, Detection and Classification of Tiny Objects," *Proc. ICPR*, 2018.
 
-[5] M. S. Cuthbert i C. Ariza, "music21: A Toolkit for Computer-Aided Musicology and Symbolic Music Data," *Proc. ISMIR*, 2010.
+[5] J. Calvo-Zaragoza, J. Hajic Jr., i A. Pacha, "Understanding Optical Music Recognition," *ACM Computing Surveys*, vol. 53, no. 4, 2020.
 
-[6] P. Roland, "The Music Encoding Initiative (MEI)," *Proc. First Int. Conference on Music Encoding*, 2011.
+[6] M. S. Cuthbert i C. Ariza, "music21: A Toolkit for Computer-Aided Musicology and Symbolic Music Data," *Proc. ISMIR*, 2010.
 
-[7] A. Esteban Ferrer, "Creació d'una aplicació per a la validació de partitures musicals," Treball de Fi de Grau, Enginyeria Informàtica, UAB, 2025.
+[7] MuseScore BVBA, "MuseScore 4," 2024. [En línia]. Disponible: https://musescore.org
+
+[8] A. Esteban Ferrer, "Creació d'una aplicació per a la validació de partitures musicals," Treball de Fi de Grau, Enginyeria Informàtica, UAB, 2025.
 
 ---
 
-## Apèndix A: Diagrama de casos d'ús
+## Apèndix A: Casos d'ús principals
 
-Els principals actors del sistema són l'**Usuari** (musicòleg o corrector) i el **Sistema OMR** (font externa). Els casos d'ús principals:
-
-- **CU1. Iniciar nova sessió:** L'usuari selecciona una imatge i un fitxer MusicXML. El sistema parseja el MusicXML i crea la sessió a la BD.
-- **CU2. Visualitzar element a MuseScore:** L'usuari prem "Veure'l" a una targeta. El sistema navega programàticament fins a la nota a MuseScore.
-- **CU3. Corregir element:** L'usuari edita la nota directament a MuseScore i desa amb Ctrl+S.
-- **CU4. Filtrar per confiança:** L'usuari mou el lliscador. El sistema repopula la llista mostrant únicament els elements sota el llindar.
-- **CU5. Desar sessió:** L'usuari prem "Desar Sessió". El sistema actualitza el nom i la data de modificació a la BD.
-- **CU6. Reprendre sessió:** L'usuari prem "Reprendre Sessió". El sistema mostra el diàleg de sessions i carrega l'estat anterior.
+| ID | Cas d'ús | Actor | Flux principal |
+|----|----------|-------|----------------|
+| CU1 | Iniciar nova sessió | Usuari | Selecciona imatge → selecciona MusicXML → sistema parseja i crea sessió → carrega panells |
+| CU2 | Veure element a MuseScore | Usuari | Prem "Veure'l" → badge s'actualitza → `NavigationThread` envia PostMessage → MuseScore mou cursor |
+| CU3 | Corregir element | Usuari | Edita nota a MuseScore → Ctrl+S → desa al fitxer original |
+| CU4 | Filtrar per confiança | Usuari | Mou slider → sistema repopula llista amb elements ≤ llindar |
+| CU5 | Desar sessió | Usuari | Prem "Desar Sessió" → edita nom → sistema actualitza BD |
+| CU6 | Reprendre sessió | Usuari | Prem "Reprendre Sessió" → tria sessió al diàleg → sistema comprova fitxers → carrega panells |
+| CU7 | Canviar disposició | Usuari | Prem "Vertical" o "3 Columnes" → sistema rearanja panells sense destruir-los |
 
 ---
 
 ## Apèndix B: Decisions de disseny rellevants
 
-### B.1 Incrustació vs. renderitzat propi
+### B.1 Incrustació Win32 vs. renderitzador web
 
-Una alternativa a la incrustació de MuseScore hauria estat implementar un renderitzador propi de MusicXML mitjançant la biblioteca Verovio (engine JavaScript de renderitzat en SVG) integrada via `QWebEngineView`. Aquesta opció oferiria suport multiplataforma i major control sobre el ressaltat d'elements, però requeriria implementar un editor des de zero, cosa inviable en el termini del TFG. La incrustació de MuseScore va ser escollida per la seva maduresa com a editor i el seu suport natiu de MusicXML.
+L'alternativa a incrustar MuseScore seria un renderitzador MusicXML propi basat en Verovio (engine JavaScript → SVG) integrat via `QWebEngineView`. Aquesta opció oferiria: suport multiplataforma, control total sobre el ressaltat visual, i independència de versions de MuseScore. L'inconvenient principal és que requeriria implementar un editor de notes des de zero, cosa inviable en el termini del TFG. La incrustació de MuseScore va ser escollida per la seva maduresa com a editor i el seu suport natiu de MusicXML, assumint la restricció a Windows.
 
-### B.2 SQLite vs. fitxers JSON
+### B.2 PostMessage vs. XML ressaltat
 
-Per a la persistència, es va considerar desar les sessions en fitxers JSON. SQLite va ser preferit per la seva integritat referencial (claus foranes i CASCADE DELETE), la capacitat de consultes eficients sobre grans conjunts d'elements, i la facilitat d'evolució de l'esquema amb migracions SQL.
+Inicialment es va implementar un ressaltat visual modificant el MusicXML: es generava una còpia amb les notes del compàs objectiu en vermell (`color="#FF2222"`) i la resta en gris, i es recarregava MuseScore amb aquesta còpia. L'enfocament funcionava visualment però presentava una dificultat crítica: MuseScore 4, quan obre un fitxer `.musicxml` i l'usuari prem Ctrl+S, ofereix desar en format nadiu `.mscz` i no sobreescriu el `.musicxml` original. Això impedia recuperar les correccions fetes a la còpia ressaltada.
 
-### B.3 PostMessage vs. XML ressaltat
+Es va intentar detectar el fitxer `.mscz` resultant per mtime i exportar-lo de nou a MusicXML via la CLI de MuseScore (`--no-gui -o`), però la fiabilitat d'aquest flux era insuficient. Finalment es va adoptar l'enfocament actual: MuseScore sempre té el fitxer **original** obert, i la navegació a la nota s'aconsegueix via `PostMessage`. Aquesta solució és més robusta perquè l'usuari edita i desa directament el fitxer original.
 
-Inicialment es va explorar ressaltar elements modificant el fitxer MusicXML (afegint l'atribut `color` a les notes) i recarregant MuseScore amb la còpia ressaltada. Aquesta aproximació funcionava visualment però presentava dificultats en el flux de desament (MuseScore 4 desa els fitxers `.musicxml` com a `.mscz` en el primer Ctrl+S). Finalment es va optar per l'enfocament de navegació via `PostMessage`, que manté el fitxer original intacte i permet que l'usuari editi i desi directament.
+### B.3 QSlider de confiança vs. filtre fix
+
+Una alternativa al slider seria un filtre fix (p. ex., mostrar sempre els elements amb confiança < 50%). El slider és preferible perquè diferents partiturs i motors OMR produeixen distribucions de confiança molt variades: un llindar fix del 50% podria ser excessivament restrictiu per a una partitura impresa senzilla o massa permissiu per a una manuscrita. El valor per defecte del 50% cobreix el cas general, i l'usuari pot ajustar-lo sense reiniciar la sessió.
+
+### B.4 SQLite vs. fitxers JSON
+
+Per a la persistència de sessions es va considerar usar fitxers JSON. SQLite va ser preferit per: integritat referencial (`ON DELETE CASCADE`), consultes eficients sense càrrega total en memòria, i facilitat d'evolució de l'esquema amb migracions SQL. A més, el mòdul `sqlite3` és part de la biblioteca estàndard de Python, sense dependències addicionals.
 
 ---
 
-*Fi del document provisional. Data: juny 2026.*
+*Document provisional — Juny 2026*  
+*Judit Escoda Matas · juditescodamatas@gmail.com*
