@@ -149,6 +149,7 @@ class MainWindow(QMainWindow):
 
         self.main_layout.addWidget(self.content_container, 1)
         self.error_panel.error_selected.connect(self.on_error_selected)
+        self.error_panel.estat_changed.connect(self.on_estat_changed)
 
     # ------------------------------------------------------------------ #
     #  LAYOUT SWITCH                                                       #
@@ -254,6 +255,16 @@ class MainWindow(QMainWindow):
     #  SESSION                                                             #
     # ------------------------------------------------------------------ #
     def new_session(self):
+        if self.current_session_id:
+            reply = QMessageBox.question(
+                self, "Nova sessió",
+                "Ja tens una sessió oberta. En crear-ne una de nova la tancaràs.\n"
+                "Els canvis ja marcats s'han desat automàticament.",
+                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel)
+            if reply != QMessageBox.StandardButton.Ok:
+                return
+
         image_path, _ = QFileDialog.getOpenFileName(
             self, "1. Selecciona Imatge Original", "", "Images (*.png *.jpg *.jpeg)")
         if not image_path:
@@ -294,6 +305,7 @@ class MainWindow(QMainWindow):
         self.score_panel.set_elements(elements)
         self.lbl_partitura.setText(os.path.basename(xml_path))
         self.score_panel.load_musescore(xml_path)
+        self._update_progress()
 
     # ------------------------------------------------------------------ #
     #  DESAR SESSIÓ                                                        #
@@ -371,6 +383,25 @@ class MainWindow(QMainWindow):
     def on_error_selected(self, element_id: int):
         """Quan es prem 'Veure'l' a un error, naveguem al compàs a MuseScore."""
         self.score_panel.highlight_element(element_id)
+
+    def on_estat_changed(self, element_id: int, nou_estat: str):
+        """Quan l'usuari marca un element com a confirmat/corregit, ho desa a la BD."""
+        if self.current_session_id:
+            self.session_manager.update_element_estat(element_id, nou_estat)
+        self._update_progress()
+
+    def _update_progress(self):
+        """Recalcula el percentatge validat i actualitza la barra d'estat."""
+        if not self.current_session_id:
+            return
+        elements = self.session_manager.get_session_elements(self.current_session_id)
+        total = len(elements)
+        if total == 0:
+            return
+        revisats = sum(1 for e in elements
+                       if e.get('estat') in ('corregit', 'confirmat', 'validat'))
+        pct = int(revisats / total * 100)
+        self.lbl_estat.setText(f"Estat: {pct}% revisat ({revisats}/{total})")
 
     def closeEvent(self, event: QCloseEvent):
         """Tanca MuseScore en sortir de l'app per evitar processos orfes."""

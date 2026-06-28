@@ -87,6 +87,18 @@ class SessionManager:
             (session_id,)
         )
 
+    def update_element_estat(self, element_id: int, nou_estat: str) -> None:
+        """Actualitza l'estat d'un element i la data de modificació de la seva sessió."""
+        self.db.execute_query(
+            "UPDATE elements SET estat = ? WHERE id = ?",
+            (nou_estat, element_id)
+        )
+        # Actualitza també la data de modificació de la sessió
+        self.db.execute_query("""
+            UPDATE sessions SET data_modificacio = CURRENT_TIMESTAMP
+            WHERE id = (SELECT id_sessio FROM elements WHERE id = ?)
+        """, (element_id,))
+
     def delete_session(self, session_id: int) -> None:
         """Elimina una sessió i tots els seus elements (CASCADE)."""
         self.db.execute_query("DELETE FROM sessions WHERE id = ?", (session_id,))

@@ -39,7 +39,8 @@ _BORDER_ACTIVE = QColor('#CC9900')
 
 
 class ErrorCardWidget(QWidget):
-    view_clicked = pyqtSignal(int)
+    view_clicked   = pyqtSignal(int)
+    estat_changed  = pyqtSignal(int, str)   # (element_id, nou_estat)
 
     def __init__(self, element, parent=None):
         super().__init__(parent)
@@ -72,6 +73,20 @@ class ErrorCardWidget(QWidget):
         self.lbl_title = QLabel(title_text)
         self.lbl_title.setObjectName("CardTitle")
 
+        if veu and veu > 1:
+            lbl_veu = QLabel(f"Navegació aproximada (veu {veu})")
+            lbl_veu.setStyleSheet(
+                "font-size: 10px; color: #8B6914; background-color: #FFF3CD; "
+                "border-radius: 4px; padding: 1px 6px;"
+            )
+            layout.addWidget(lbl_subtitle)
+            layout.addWidget(self.lbl_title)
+            layout.addWidget(lbl_veu)
+        else:
+            layout.addWidget(lbl_subtitle)
+            layout.addWidget(self.lbl_title)
+
+        # ── Fila inferior: confiança + botons d'acció ──────────────────
         bot_layout = QHBoxLayout()
         lbl_conf = QLabel(f"Confiança: {int(self._confidence * 100)}%")
         lbl_conf.setObjectName("CardText")
@@ -80,24 +95,68 @@ class ErrorCardWidget(QWidget):
         btn_view.setObjectName("ViewBtn")
         btn_view.clicked.connect(lambda: self.view_clicked.emit(self.element_id))
 
+        self.btn_confirm = QPushButton("✓ Correcte")
+        self.btn_confirm.setObjectName("BtnConfirm")
+        self.btn_confirm.setFixedHeight(28)
+        self.btn_confirm.clicked.connect(self._on_confirmar)
+
+        self.btn_fix = QPushButton("✎ Corregit")
+        self.btn_fix.setObjectName("BtnFix")
+        self.btn_fix.setFixedHeight(28)
+        self.btn_fix.clicked.connect(self._on_corregit)
+
         bot_layout.addWidget(lbl_conf)
         bot_layout.addStretch()
+        bot_layout.addWidget(self.btn_fix)
+        bot_layout.addSpacing(4)
+        bot_layout.addWidget(self.btn_confirm)
+        bot_layout.addSpacing(6)
         bot_layout.addWidget(btn_view)
-
-        layout.addWidget(lbl_subtitle)
-        layout.addWidget(self.lbl_title)
-
-        if veu and veu > 1:
-            lbl_veu = QLabel(f"Navegació aproximada (veu {veu})")
-            lbl_veu.setStyleSheet(
-                "font-size: 10px; color: #8B6914; background-color: #FFF3CD; "
-                "border-radius: 4px; padding: 1px 6px;"
-            )
-            layout.addWidget(lbl_veu)
 
         layout.addLayout(bot_layout)
 
-        self.setStyleSheet(CARD_QSS)
+        self.setStyleSheet(CARD_QSS + """
+            QPushButton#BtnConfirm {
+                background-color: rgba(60,160,60,0.18);
+                color: #1A7A1A;
+                border: 1px solid rgba(60,160,60,0.4);
+                border-radius: 10px;
+                padding: 2px 10px;
+                font-size: 11px;
+                font-weight: bold;
+            }
+            QPushButton#BtnConfirm:hover { background-color: rgba(60,160,60,0.32); }
+            QPushButton#BtnFix {
+                background-color: rgba(100,149,237,0.18);
+                color: #2A4A9A;
+                border: 1px solid rgba(100,149,237,0.4);
+                border-radius: 10px;
+                padding: 2px 10px;
+                font-size: 11px;
+                font-weight: bold;
+            }
+            QPushButton#BtnFix:hover { background-color: rgba(100,149,237,0.32); }
+        """)
+        self._update_action_buttons()
+
+    def _on_confirmar(self):
+        self._estat = 'confirmat'
+        self._update_action_buttons()
+        self.update()
+        self.repaint()
+        self.estat_changed.emit(self.element_id, 'confirmat')
+
+    def _on_corregit(self):
+        self._estat = 'corregit'
+        self._update_action_buttons()
+        self.update()
+        self.repaint()
+        self.estat_changed.emit(self.element_id, 'corregit')
+
+    def _update_action_buttons(self):
+        """Amaga els botons que no tenen sentit per a l'estat actual."""
+        self.btn_confirm.setVisible(self._estat not in ('confirmat', 'validat'))
+        self.btn_fix.setVisible(self._estat not in ('corregit', 'confirmat', 'validat'))
 
     # ── Pintat del fons (bypassa completament les limitacions del stylesheet) ──
 
@@ -141,6 +200,7 @@ class ErrorCardWidget(QWidget):
 
 class ErrorPanel(QWidget):
     error_selected = pyqtSignal(int)
+    estat_changed  = pyqtSignal(int, str)   # propaga (element_id, nou_estat)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -222,6 +282,7 @@ class ErrorPanel(QWidget):
 
             card = ErrorCardWidget(el)
             card.view_clicked.connect(self._on_card_view_clicked)
+            card.estat_changed.connect(self.estat_changed)
             self._card_widgets[el['id']] = card
 
             item = QListWidgetItem()
