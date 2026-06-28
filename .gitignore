@@ -4,6 +4,7 @@ __pycache__/
 .env
 db/*.db
 *.db
+db/session_files/
 .pytest_cache/
 temp/
 *.svg
