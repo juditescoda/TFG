@@ -68,7 +68,3 @@ class ImagePanel(QWidget):
             self.pixmap_item = self.scene.addPixmap(self.current_pixmap)
             self.scene.setSceneRect(QRectF(self.current_pixmap.rect()))
             self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
-            
-    def highlight_error(self, element_id: int):
-        """Mètode mantingut per compatibilitat. La imatge no ressalta elements."""
-        pass
