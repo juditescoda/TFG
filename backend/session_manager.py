@@ -87,13 +87,19 @@ class SessionManager:
             (session_id,)
         )
 
-    def update_element_estat(self, element_id: int, nou_estat: str) -> None:
-        """Actualitza l'estat d'un element i la data de modificació de la seva sessió."""
-        self.db.execute_query(
-            "UPDATE elements SET estat = ? WHERE id = ?",
-            (nou_estat, element_id)
-        )
-        # Actualitza també la data de modificació de la sessió
+    def update_element_estat(self, element_id: int, nou_estat: str,
+                             valor_corregit: str | None = None) -> None:
+        """Actualitza l'estat (i opcionalment el valor corregit) d'un element."""
+        if valor_corregit is not None:
+            self.db.execute_query(
+                "UPDATE elements SET estat = ?, valor_corregit = ? WHERE id = ?",
+                (nou_estat, valor_corregit, element_id)
+            )
+        else:
+            self.db.execute_query(
+                "UPDATE elements SET estat = ? WHERE id = ?",
+                (nou_estat, element_id)
+            )
         self.db.execute_query("""
             UPDATE sessions SET data_modificacio = CURRENT_TIMESTAMP
             WHERE id = (SELECT id_sessio FROM elements WHERE id = ?)

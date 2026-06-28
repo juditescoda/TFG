@@ -1,6 +1,6 @@
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QListWidget,
                               QListWidgetItem, QLabel, QPushButton, QSlider,
-                              QAbstractItemView)
+                              QAbstractItemView, QInputDialog)
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QPainter, QColor, QPainterPath, QPen
 
@@ -40,7 +40,7 @@ _BORDER_ACTIVE = QColor('#CC9900')
 
 class ErrorCardWidget(QWidget):
     view_clicked   = pyqtSignal(int)
-    estat_changed  = pyqtSignal(int, str)   # (element_id, nou_estat)
+    estat_changed  = pyqtSignal(int, str, str)   # (element_id, nou_estat, valor_corregit)
 
     def __init__(self, element, parent=None):
         super().__init__(parent)
@@ -105,8 +105,17 @@ class ErrorCardWidget(QWidget):
         self.btn_fix.setFixedHeight(28)
         self.btn_fix.clicked.connect(self._on_corregit)
 
+        self.btn_undo = QPushButton("↩")
+        self.btn_undo.setObjectName("BtnUndo")
+        self.btn_undo.setFixedHeight(28)
+        self.btn_undo.setFixedWidth(30)
+        self.btn_undo.setToolTip("Tornar a pendent")
+        self.btn_undo.clicked.connect(self._on_desfer)
+
         bot_layout.addWidget(lbl_conf)
         bot_layout.addStretch()
+        bot_layout.addWidget(self.btn_undo)
+        bot_layout.addSpacing(4)
         bot_layout.addWidget(self.btn_fix)
         bot_layout.addSpacing(4)
         bot_layout.addWidget(self.btn_confirm)
@@ -136,27 +145,49 @@ class ErrorCardWidget(QWidget):
                 font-weight: bold;
             }
             QPushButton#BtnFix:hover { background-color: rgba(100,149,237,0.32); }
+            QPushButton#BtnUndo {
+                background-color: rgba(0,0,0,0.06);
+                color: #666;
+                border: 1px solid rgba(0,0,0,0.15);
+                border-radius: 10px;
+                font-size: 13px;
+            }
+            QPushButton#BtnUndo:hover { background-color: rgba(0,0,0,0.14); }
         """)
         self._update_action_buttons()
 
     def _on_confirmar(self):
         self._estat = 'confirmat'
         self._update_action_buttons()
-        self.update()
-        self.repaint()
-        self.estat_changed.emit(self.element_id, 'confirmat')
+        self.update(); self.repaint()
+        self.estat_changed.emit(self.element_id, 'confirmat', '')
 
     def _on_corregit(self):
+        valor_actual = ''
+        valor, ok = QInputDialog.getText(
+            self, "Valor corregit",
+            "Introdueix el valor correcte de l'element:",
+            text=valor_actual)
+        if not ok:
+            return
         self._estat = 'corregit'
         self._update_action_buttons()
-        self.update()
-        self.repaint()
-        self.estat_changed.emit(self.element_id, 'corregit')
+        self.update(); self.repaint()
+        self.estat_changed.emit(self.element_id, 'corregit', valor.strip())
+
+    def _on_desfer(self):
+        self._estat = 'pendent'
+        self._update_action_buttons()
+        self.update(); self.repaint()
+        self.estat_changed.emit(self.element_id, 'pendent', '')
 
     def _update_action_buttons(self):
-        """Amaga els botons que no tenen sentit per a l'estat actual."""
+        """Mostra/amaga botons segons l'estat actual."""
+        pendent   = self._estat == 'pendent'
+        revisable = self._estat not in ('confirmat', 'validat')
         self.btn_confirm.setVisible(self._estat not in ('confirmat', 'validat'))
         self.btn_fix.setVisible(self._estat not in ('corregit', 'confirmat', 'validat'))
+        self.btn_undo.setVisible(not pendent)
 
     # ── Pintat del fons (bypassa completament les limitacions del stylesheet) ──
 
@@ -200,7 +231,7 @@ class ErrorCardWidget(QWidget):
 
 class ErrorPanel(QWidget):
     error_selected = pyqtSignal(int)
-    estat_changed  = pyqtSignal(int, str)   # propaga (element_id, nou_estat)
+    estat_changed  = pyqtSignal(int, str, str)   # (element_id, nou_estat, valor_corregit)
 
     def __init__(self, parent=None):
         super().__init__(parent)

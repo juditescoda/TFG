@@ -82,7 +82,7 @@ class MainWindow(QMainWindow):
         tb_h_layout.setContentsMargins(10, 5, 10, 5)
 
         btn_new  = QPushButton("Nova Sessió")
-        btn_save = QPushButton("Desar Sessió")
+        btn_save = QPushButton("Reanomenar Sessió")
         btn_load = QPushButton("Reprendre Sessió")
 
         for btn in [btn_new, btn_save, btn_load]:
@@ -314,7 +314,7 @@ class MainWindow(QMainWindow):
         if not self.current_session_id:
             QMessageBox.information(
                 self, "Sense sessió",
-                "Crea primer una sessió nova abans de desar.")
+                "Crea primer una sessió nova.")
             return
 
         sessions = self.session_manager.list_sessions()
@@ -384,10 +384,12 @@ class MainWindow(QMainWindow):
         """Quan es prem 'Veure'l' a un error, naveguem al compàs a MuseScore."""
         self.score_panel.highlight_element(element_id)
 
-    def on_estat_changed(self, element_id: int, nou_estat: str):
-        """Quan l'usuari marca un element com a confirmat/corregit, ho desa a la BD."""
+    def on_estat_changed(self, element_id: int, nou_estat: str, valor_corregit: str):
+        """Quan l'usuari marca un element, desa l'estat (i el valor corregit si n'hi ha) a la BD."""
         if self.current_session_id:
-            self.session_manager.update_element_estat(element_id, nou_estat)
+            self.session_manager.update_element_estat(
+                element_id, nou_estat,
+                valor_corregit if valor_corregit else None)
         self._update_progress()
 
     def _update_progress(self):
