@@ -8,9 +8,11 @@ from ui.image_panel import ImagePanel
 from ui.score_panel import ScorePanel
 from ui.error_panel import ErrorPanel
 from ui.session_dialog import SessionDialog
+from ui.stats_dialog import StatsDialog
 from backend.session_manager import SessionManager
 from backend.musicxml_parser import MusicXMLParser
 from backend.validation_engine import ValidationEngine
+from backend.exporter import Exporter
 
 GLOBAL_QSS = """
     QMainWindow { background-color: #F8F6FA; }
@@ -59,6 +61,7 @@ class MainWindow(QMainWindow):
         self.validation_engine = ValidationEngine()
         self.current_layout = LAYOUT_SPLIT_RIGHT
         self.current_session_id: int | None = None
+        self._current_xml_path: str | None = None
 
         self.setup_ui()
 
@@ -81,17 +84,21 @@ class MainWindow(QMainWindow):
         tb_h_layout = QHBoxLayout(self.toolbar_widget)
         tb_h_layout.setContentsMargins(10, 5, 10, 5)
 
-        btn_new  = QPushButton("Nova Sessió")
-        btn_save = QPushButton("Reanomenar Sessió")
-        btn_load = QPushButton("Reprendre Sessió")
+        btn_new   = QPushButton("Nova Sessió")
+        btn_save  = QPushButton("Reanomenar")
+        btn_load  = QPushButton("Reprendre Sessió")
+        btn_stats = QPushButton("Estadístiques")
+        btn_export = QPushButton("Exportar")
 
-        for btn in [btn_new, btn_save, btn_load]:
+        for btn in [btn_new, btn_save, btn_load, btn_stats, btn_export]:
             btn.setProperty("class", "ToolBarBtn")
             tb_h_layout.addWidget(btn)
 
         btn_new.clicked.connect(self.new_session)
         btn_save.clicked.connect(self.save_session)
         btn_load.clicked.connect(self.resume_session)
+        btn_stats.clicked.connect(self.show_stats)
+        btn_export.clicked.connect(self.export_session)
         tb_h_layout.addStretch()
 
         # ── Layout selector ─────────────────────────────────────────────
@@ -264,6 +271,9 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.Cancel)
             if reply != QMessageBox.StandardButton.Ok:
                 return
+            self.score_panel.clear()
+            self.current_session_id = None
+            self._current_xml_path = None
 
         image_path, _ = QFileDialog.getOpenFileName(
             self, "1. Selecciona Imatge Original", "", "Images (*.png *.jpg *.jpeg)")
@@ -300,6 +310,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _load_panels(self, image_path: str, xml_path: str, elements: list):
         """Omple els tres panells amb les dades d'una sessió."""
+        self._current_xml_path = xml_path
         self.image_panel.load_image(image_path)
         self.error_panel.populate_errors(elements)
         self.score_panel.set_elements(elements)
@@ -404,6 +415,47 @@ class MainWindow(QMainWindow):
                        if e.get('estat') in ('corregit', 'confirmat', 'validat'))
         pct = int(revisats / total * 100)
         self.lbl_estat.setText(f"Estat: {pct}% revisat ({revisats}/{total})")
+
+    # ------------------------------------------------------------------ #
+    #  ESTADÍSTIQUES                                                       #
+    # ------------------------------------------------------------------ #
+    def show_stats(self):
+        if not self.current_session_id:
+            QMessageBox.information(self, "Sense sessió",
+                                    "Obre o crea una sessió primer.")
+            return
+        dlg = StatsDialog(self.current_session_id, self.db_manager, self)
+        dlg.exec()
+
+    # ------------------------------------------------------------------ #
+    #  EXPORTAR                                                            #
+    # ------------------------------------------------------------------ #
+    def export_session(self):
+        if not self.current_session_id or not self._current_xml_path:
+            QMessageBox.information(self, "Sense sessió",
+                                    "Obre o crea una sessió primer.")
+            return
+
+        output_path, _ = QFileDialog.getSaveFileName(
+            self, "Exportar partitura corregida",
+            os.path.splitext(self._current_xml_path)[0] + "_corregit.xml",
+            "MusicXML (*.xml *.musicxml)")
+        if not output_path:
+            return
+
+        parser = MusicXMLParser(self._current_xml_path)
+        if not parser.load():
+            QMessageBox.critical(self, "Error",
+                                 "No s'ha pogut carregar la partitura original.")
+            return
+
+        exporter = Exporter(parser, self.db_manager)
+        if exporter.export_validated_score(self.current_session_id, output_path):
+            QMessageBox.information(self, "Exportació completada",
+                                    f"Partitura exportada a:\n{output_path}")
+        else:
+            QMessageBox.critical(self, "Error d'exportació",
+                                 "No s'ha pogut exportar la partitura.")
 
     def closeEvent(self, event: QCloseEvent):
         """Tanca MuseScore en sortir de l'app per evitar processos orfes."""
