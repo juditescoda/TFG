@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
                               QSplitter, QFileDialog, QMessageBox, QPushButton,
-                              QLabel)
+                              QLabel, QInputDialog)
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon, QCloseEvent
 from config import SESSION_FILES_DIR
@@ -68,16 +68,12 @@ class MainWindow(QMainWindow):
 
         self.setup_ui()
 
-    # ------------------------------------------------------------------ #
-    #  UI BUILD                                                            #
-    # ------------------------------------------------------------------ #
     def setup_ui(self):
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
         self.main_layout = QVBoxLayout(central_widget)
         self.main_layout.setContentsMargins(0, 0, 0, 0)
 
-        # ── Toolbar ────────────────────────────────────────────────────
         toolbar_container = QWidget()
         toolbar_layout = QHBoxLayout(toolbar_container)
         toolbar_layout.setContentsMargins(20, 0, 20, 0)
@@ -104,7 +100,6 @@ class MainWindow(QMainWindow):
         btn_export.clicked.connect(self.export_session)
         tb_h_layout.addStretch()
 
-        # ── Layout selector ─────────────────────────────────────────────
         layout_selector = QWidget()
         layout_selector.setObjectName("LayoutSelector")
         ls_layout = QHBoxLayout(layout_selector)
@@ -132,7 +127,6 @@ class MainWindow(QMainWindow):
         tb_h_layout.addWidget(layout_selector)
         tb_h_layout.addSpacing(12)
 
-        # ── Status labels ───────────────────────────────────────────────
         self.lbl_partitura = QLabel("Partitura: NomPartitura")
         self.lbl_partitura.setProperty("class", "StatusLabel")
         self.lbl_estat = QLabel("Estat: 0% validat")
@@ -144,7 +138,6 @@ class MainWindow(QMainWindow):
         toolbar_layout.addWidget(self.toolbar_widget)
         self.main_layout.addWidget(toolbar_container)
 
-        # ── Panels (creats aquí, mai destruïts) ─────────────────────────
         self.image_panel = ImagePanel()
         self.score_panel = ScorePanel()
         self.error_panel = ErrorPanel()
@@ -161,15 +154,11 @@ class MainWindow(QMainWindow):
         self.error_panel.error_selected.connect(self.on_error_selected)
         self.error_panel.estat_changed.connect(self.on_estat_changed)
 
-    # ------------------------------------------------------------------ #
-    #  LAYOUT SWITCH                                                       #
-    # ------------------------------------------------------------------ #
+    # --- Canvi de layout ---
+
     def _detach_panels(self):
-        """
-        CRÍTIC: Reparenta els tres panels a la finestra principal ABANS de
-        destruir cap splitter. Això evita que PyQt6 els elimini en cascada
-        quan el splitter pare es destrueix.
-        """
+        """Reparenta els tres panels a la finestra principal abans d'eliminar el splitter,
+        per evitar que PyQt6 els destrueixi en cascada."""
         for panel in (self.image_panel, self.score_panel, self.error_panel):
             panel.setParent(self)   # el manté viu en memòria
             panel.hide()            # l'amaguem fins que el tornem a afegir
@@ -261,9 +250,8 @@ class MainWindow(QMainWindow):
         # 4. Actualitza botons
         self._set_layout_btn_active(layout_mode)
 
-    # ------------------------------------------------------------------ #
-    #  SESSION                                                             #
-    # ------------------------------------------------------------------ #
+    # --- Gestió de sessions ---
+
     def new_session(self):
         if self.current_session_id:
             reply = QMessageBox.question(
@@ -309,15 +297,10 @@ class MainWindow(QMainWindow):
         else:
             QMessageBox.critical(self, "Error", "No s'ha pogut parsejar el fitxer MusicXML.")
 
-    # ------------------------------------------------------------------ #
-    #  HELPERS COMUNS DE SESSIÓ                                           #
-    # ------------------------------------------------------------------ #
     def _get_working_xml(self, session_id: int, original_xml: str) -> str:
-        """
-        Copia el XML original a una carpeta de treball per sessió i retorna la ruta.
-        Quan MuseScore fa Ctrl+S, el 'Save As' suggerirà la mateixa carpeta
-        → el .mscz queda en un lloc predictible.
-        """
+        """Copia el XML a una carpeta de treball de la sessió.
+        Quan MuseScore guarda (Ctrl+S) des d'aquesta carpeta, el .mscz queda
+        en un lloc conegut i el podem carregar en reprendre la sessió."""
         session_dir = SESSION_FILES_DIR / str(session_id)
         session_dir.mkdir(parents=True, exist_ok=True)
         ext = Path(original_xml).suffix
@@ -344,9 +327,6 @@ class MainWindow(QMainWindow):
         self.score_panel.load_musescore(score_path or xml_path)
         self._update_progress()
 
-    # ------------------------------------------------------------------ #
-    #  DESAR SESSIÓ                                                        #
-    # ------------------------------------------------------------------ #
     def save_session(self):
         if not self.current_session_id:
             QMessageBox.information(
@@ -358,7 +338,6 @@ class MainWindow(QMainWindow):
         current = next((s for s in sessions if s['id'] == self.current_session_id), None)
         current_name = current['nom'] if current else "Sessió"
 
-        from PyQt6.QtWidgets import QInputDialog
         new_name, ok = QInputDialog.getText(
             self, "Desar sessió",
             "Nom de la sessió:", text=current_name)
@@ -372,9 +351,6 @@ class MainWindow(QMainWindow):
             self, "Desat",
             f"Sessió «{new_name}» desada correctament.")
 
-    # ------------------------------------------------------------------ #
-    #  REPRENDRE SESSIÓ                                                    #
-    # ------------------------------------------------------------------ #
     def resume_session(self):
         sessions = self.session_manager.list_sessions()
         dialog = SessionDialog(sessions, self)
@@ -416,9 +392,6 @@ class MainWindow(QMainWindow):
         score_path   = self._resolve_score_path(working_xml)
         self._load_panels(image_path, xml_path, elements, score_path)
 
-    # ------------------------------------------------------------------ #
-    #  ERROR SELECTION → Ressaltar a MuseScore                            #
-    # ------------------------------------------------------------------ #
     def on_error_selected(self, element_id: int):
         """Quan es prem 'Veure'l' a un error, naveguem al compàs a MuseScore."""
         self.score_panel.highlight_element(element_id)
@@ -444,9 +417,6 @@ class MainWindow(QMainWindow):
         pct = int(revisats / total * 100)
         self.lbl_estat.setText(f"Estat: {pct}% revisat ({revisats}/{total})")
 
-    # ------------------------------------------------------------------ #
-    #  ESTADÍSTIQUES                                                       #
-    # ------------------------------------------------------------------ #
     def show_stats(self):
         if not self.current_session_id:
             QMessageBox.information(self, "Sense sessió",
@@ -455,9 +425,6 @@ class MainWindow(QMainWindow):
         dlg = StatsDialog(self.current_session_id, self.db_manager, self)
         dlg.exec()
 
-    # ------------------------------------------------------------------ #
-    #  EXPORTAR                                                            #
-    # ------------------------------------------------------------------ #
     def export_session(self):
         if not self.current_session_id or not self._current_xml_path:
             QMessageBox.information(self, "Sense sessió",

@@ -12,7 +12,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# ── SendInput (per tancar diàlegs d'inici de MuseScore) ────────────────────
+# Helpers per enviar tecles a MuseScore via SendInput
 PUL = ctypes.POINTER(ctypes.c_ulong)
 
 class KeyBdInput(ctypes.Structure):
@@ -66,7 +66,6 @@ def _find_musescore_hwnd(target_pid: int | None = None):
     return main_hwnd, dialog_hwnd
 
 
-# ── MuseScoreLoaderThread ───────────────────────────────────────────────────
 
 class MuseScoreLoaderThread(QThread):
     """
@@ -139,7 +138,6 @@ class MuseScoreLoaderThread(QThread):
             if not win32gui.IsWindow(hwnd):
                 return None
 
-            # ── 1. Canvia estil ───────────────────────────────────────────
             try:
                 style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
                 style &= ~(win32con.WS_POPUP      | win32con.WS_CAPTION    |
@@ -152,7 +150,7 @@ class MuseScoreLoaderThread(QThread):
                 time.sleep(0.3)
                 continue
 
-            # ── 2. Si l'HWND s'ha invalidat, busca la nova finestra ───────
+            # Si SetWindowLong invalida l'HWND, MuseScore recrea la finestra → busquem la nova
             if not win32gui.IsWindow(hwnd):
                 logger.debug(f"HWND invalidat per SetWindowLong (retry {retry}); cercant nova finestra...")
                 time.sleep(0.5)
@@ -161,7 +159,6 @@ class MuseScoreLoaderThread(QThread):
                     continue
                 hwnd = new_hwnd
 
-            # ── 3. SetParent amb DPI context igualat ──────────────────────
             # Windows 10 1703+: SetParent cross-process falla (err. 87) si el
             # DPI_AWARENESS_CONTEXT del thread no coincideix amb el de hwnd.
             old_ctx = None
@@ -188,7 +185,6 @@ class MuseScoreLoaderThread(QThread):
         return None
 
 
-# ── NavigationThread ────────────────────────────────────────────────────────
 
 class NavigationThread(QThread):
     """
@@ -255,7 +251,6 @@ class NavigationThread(QThread):
         def ku(vk, key): win32gui.SendMessage(hwnd, WM_KEYUP,   vk, LU[key])
 
         try:
-            # ── Focus ───────────────────────────────────────────────────────
             user32   = ctypes.windll.user32
             kernel32 = ctypes.windll.kernel32
             try:
@@ -270,7 +265,7 @@ class NavigationThread(QThread):
             if self._cancelled:
                 return
 
-            # ── Escape: surt del mode d'entrada de notes ─────────────────
+            # Surt del mode d'entrada de notes si estava actiu
             kd(VK_ESCAPE, 'escape')
             ku(VK_ESCAPE, 'escape')
             self._sleep(0.1)
@@ -278,12 +273,9 @@ class NavigationThread(QThread):
             if self._cancelled:
                 return
 
-            # ── Clic a l'alçada estimada del pentagrama objectiu ──────────
-            # Alt+Up/Down MOVIA les notes entre pentagrames (modificació!).
-            # En comptes, estimem la Y del pentagrama i cliquem allà.
-            # Ctrl+Left/Right mantenen el cursor al pentagrama clicat.
-            #   - barra d'eines ≈ 15% de l'alçada
-            #   - àrea de partitura ≈ 78% de l'alçada
+            # Clic a l'alçada estimada del pentagrama objectiu.
+            # Alt+Up/Down movia les notes entre pentagrames (modificació no desitjada),
+            # per això estimem la Y i cliquem. Barra d'eines ≈ 15%, àrea partitura ≈ 78%.
             rect = win32gui.GetWindowRect(hwnd)
             w = rect[2] - rect[0]
             h = rect[3] - rect[1]
@@ -306,7 +298,6 @@ class NavigationThread(QThread):
             ku(VK_CTRL, 'ctrl')
             ku(VK_ALT,  'alt')
 
-            # ── Ctrl+Left × go_back: torna fins al primer compàs ─────────
             all_measures = [el.get('compas', 1) for el in self.elements_map.values()
                             if el.get('compas') is not None]
             max_measure  = max(all_measures) if all_measures else self.first_measure
@@ -321,7 +312,6 @@ class NavigationThread(QThread):
             if self._cancelled:
                 return
 
-            # ── Ctrl+Right × (measure - first_measure): compàs objectiu ──
             for _ in range(max(0, self.measure - self.first_measure)):
                 if self._cancelled:
                     return
@@ -332,7 +322,6 @@ class NavigationThread(QThread):
             if self._cancelled:
                 return
 
-            # ── Right × right_presses: posició objectiu dins el compàs ───
             # Comptem posicions temporals distintes a tot el pentagrama
             # (totes les veus), perquè Right navega per temps, no per veu.
             prior_offsets = {
@@ -360,7 +349,6 @@ class NavigationThread(QThread):
                 pass
 
 
-# ── EmbeddedContainer ───────────────────────────────────────────────────────
 
 class EmbeddedContainer(QWidget):
     def __init__(self, parent=None):
@@ -381,7 +369,6 @@ class EmbeddedContainer(QWidget):
             win32gui.MoveWindow(self.hwnd, 0, 0, rect.width(), rect.height(), True)
 
 
-# ── ScorePanel ──────────────────────────────────────────────────────────────
 
 class ScorePanel(QWidget):
     """
@@ -428,8 +415,6 @@ class ScorePanel(QWidget):
         self._loader_thread: MuseScoreLoaderThread | None = None
         self._nav_thread: NavigationThread | None = None
         self._pending_nav: tuple | None = None
-
-    # ── Incrustació ────────────────────────────────────────────────────────
 
     def _on_window_found(self, hwnd: int):
         """
@@ -512,8 +497,6 @@ class ScorePanel(QWidget):
         self.lbl_hint.setVisible(False)
         self._start_musescore(musicxml_path)
 
-    # ── Elements i navegació ───────────────────────────────────────────────
-
     def set_elements(self, elements: list):
         self._elements_map = {el['id']: el for el in elements}
 
@@ -562,8 +545,6 @@ class ScorePanel(QWidget):
             self.ms_hwnd, measure, pentagrama, posicio,
             veu, first_measure, self._elements_map)
         self._nav_thread.start()
-
-    # ── Neteja ──────────────────────────────────────────────────────────────
 
     def clear(self):
         self.lbl_hint.setVisible(False)

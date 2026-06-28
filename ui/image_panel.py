@@ -49,7 +49,6 @@ class ImagePanel(QWidget):
         
         self.current_pixmap = None
         self.pixmap_item = None
-        self.rect_items = {}
         
         self.btn_zoom_in.clicked.connect(lambda: self.view.scale(1.2, 1.2))
         self.btn_zoom_out.clicked.connect(lambda: self.view.scale(0.8, 0.8))
@@ -62,7 +61,6 @@ class ImagePanel(QWidget):
             
     def load_image(self, image_path: str):
         self.scene.clear()
-        self.rect_items.clear()
         self.current_pixmap = QPixmap(image_path)
         if not self.current_pixmap.isNull():
             self.pixmap_item = self.scene.addPixmap(self.current_pixmap)

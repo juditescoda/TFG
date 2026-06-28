@@ -86,7 +86,6 @@ class ErrorCardWidget(QWidget):
             layout.addWidget(lbl_subtitle)
             layout.addWidget(self.lbl_title)
 
-        # ── Fila inferior: confiança + botons d'acció ──────────────────
         bot_layout = QHBoxLayout()
         lbl_conf = QLabel(f"Confiança: {int(self._confidence * 100)}%")
         lbl_conf.setObjectName("CardText")
@@ -188,8 +187,6 @@ class ErrorCardWidget(QWidget):
         self.btn_fix.setVisible(self._estat not in ('corregit', 'confirmat', 'validat'))
         self.btn_undo.setVisible(not pendent)
 
-    # ── Pintat del fons (bypassa completament les limitacions del stylesheet) ──
-
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -212,8 +209,6 @@ class ErrorCardWidget(QWidget):
 
         painter.end()
         super().paintEvent(event)
-
-    # ── Color del títol segons estat actiu ──
 
     def _update_title_color(self):
         color = "#2A1800" if self._is_active else "#333333"
