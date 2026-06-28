@@ -93,7 +93,8 @@ class MuseScoreLoaderThread(QThread):
             time.sleep(1.5)
             main_hwnd, dialog_hwnd = _find_musescore_hwnd(target_pid)
 
-            if not main_hwnd and dialog_hwnd:
+            # Descarta SEMPRE qualsevol diàleg (crash recovery, "Desa?", etc.)
+            if dialog_hwnd:
                 try:
                     win32gui.SetForegroundWindow(dialog_hwnd)
                     _send_input_key(win32con.VK_ESCAPE)
@@ -101,8 +102,9 @@ class MuseScoreLoaderThread(QThread):
                     _send_input_key(win32con.VK_ESCAPE, key_up=True)
                 except Exception:
                     pass
-                attempts += 1
-                continue
+                if not main_hwnd:
+                    attempts += 1
+                    continue   # espera que MuseScore carregui el fitxer
 
             if not main_hwnd:
                 attempts += 1
@@ -547,11 +549,39 @@ class ScorePanel(QWidget):
     def clear(self):
         self.lbl_hint.setVisible(False)
         self._pending_nav = None
+
+        if self._loader_thread and self._loader_thread.isRunning():
+            self._loader_thread.quit()
+            self._loader_thread.wait(500)
+
         if self._nav_thread and self._nav_thread.isRunning():
             self._nav_thread.cancel()
             self._nav_thread.wait(600)
+
         if self.ms_process:
-            self.ms_process.terminate()
+            # Tanca de forma neta (WM_CLOSE) per evitar que MuseScore
+            # generi fitxers de crash recovery i mostri el diàleg de recuperació
+            # la propera vegada que s'obri.
+            if self.ms_hwnd and win32gui.IsWindow(self.ms_hwnd):
+                try:
+                    win32gui.PostMessage(self.ms_hwnd, win32con.WM_CLOSE, 0, 0)
+                    for _ in range(15):
+                        if self.ms_process.poll() is not None:
+                            break
+                        # Si apareix el diàleg "Vols desar?", descarta'l
+                        _, dlg = _find_musescore_hwnd(self.ms_process.pid)
+                        if dlg:
+                            try:
+                                win32gui.PostMessage(dlg, win32con.WM_CLOSE, 0, 0)
+                            except Exception:
+                                pass
+                        time.sleep(0.1)
+                except Exception:
+                    pass
+
+            if self.ms_process.poll() is None:
+                self.ms_process.terminate()
             self.ms_process = None
+
         self.ms_hwnd = None
         self.musescore_container.set_hwnd(None)

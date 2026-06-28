@@ -1,9 +1,12 @@
 import os
+import shutil
+from pathlib import Path
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
                               QSplitter, QFileDialog, QMessageBox, QPushButton,
                               QLabel)
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QIcon, QCloseEvent
+from config import SESSION_FILES_DIR
 from ui.image_panel import ImagePanel
 from ui.score_panel import ScorePanel
 from ui.error_panel import ErrorPanel
@@ -301,21 +304,44 @@ class MainWindow(QMainWindow):
             self.current_session_id = session_id
 
             db_elements = self.session_manager.get_session_elements(session_id)
-            self._load_panels(image_path, xml_path, db_elements)
+            working_xml = self._get_working_xml(session_id, xml_path)
+            self._load_panels(image_path, xml_path, db_elements, working_xml)
         else:
             QMessageBox.critical(self, "Error", "No s'ha pogut parsejar el fitxer MusicXML.")
 
     # ------------------------------------------------------------------ #
     #  HELPERS COMUNS DE SESSIÓ                                           #
     # ------------------------------------------------------------------ #
-    def _load_panels(self, image_path: str, xml_path: str, elements: list):
+    def _get_working_xml(self, session_id: int, original_xml: str) -> str:
+        """
+        Copia el XML original a una carpeta de treball per sessió i retorna la ruta.
+        Quan MuseScore fa Ctrl+S, el 'Save As' suggerirà la mateixa carpeta
+        → el .mscz queda en un lloc predictible.
+        """
+        session_dir = SESSION_FILES_DIR / str(session_id)
+        session_dir.mkdir(parents=True, exist_ok=True)
+        ext = Path(original_xml).suffix
+        working = session_dir / f"score{ext}"
+        if not working.exists():
+            shutil.copy2(original_xml, working)
+        return str(working)
+
+    def _resolve_score_path(self, working_xml: str) -> str:
+        """Prefereix el .mscz (edicions de l'usuari) si existeix al costat del XML."""
+        mscz = Path(working_xml).with_suffix('.mscz')
+        if mscz.exists():
+            return str(mscz)
+        return working_xml
+
+    def _load_panels(self, image_path: str, xml_path: str, elements: list,
+                     score_path: str | None = None):
         """Omple els tres panells amb les dades d'una sessió."""
         self._current_xml_path = xml_path
         self.image_panel.load_image(image_path)
         self.error_panel.populate_errors(elements)
         self.score_panel.set_elements(elements)
         self.lbl_partitura.setText(os.path.basename(xml_path))
-        self.score_panel.load_musescore(xml_path)
+        self.score_panel.load_musescore(score_path or xml_path)
         self._update_progress()
 
     # ------------------------------------------------------------------ #
@@ -386,7 +412,9 @@ class MainWindow(QMainWindow):
 
         self.current_session_id = result_id
         elements = self.session_manager.get_session_elements(result_id)
-        self._load_panels(image_path, xml_path, elements)
+        working_xml  = self._get_working_xml(result_id, xml_path)
+        score_path   = self._resolve_score_path(working_xml)
+        self._load_panels(image_path, xml_path, elements, score_path)
 
     # ------------------------------------------------------------------ #
     #  ERROR SELECTION → Ressaltar a MuseScore                            #
