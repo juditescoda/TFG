@@ -8,3 +8,8 @@ db/*.db
 temp/
 *.svg
 *.png
+# PyInstaller
+build/
+dist/
+*.spec
+*.zip

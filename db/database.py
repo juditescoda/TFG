@@ -38,6 +38,15 @@ class DatabaseManager:
                 logger.error(f"Error a l'inicialitzar la base de dades: {e}")
                 raise
 
+        # Migració: afegeix la columna 'veu' si no existeix (BD creades abans)
+        with self.get_connection() as conn:
+            try:
+                conn.execute("ALTER TABLE elements ADD COLUMN veu INTEGER DEFAULT 1")
+                conn.commit()
+                logger.info("Migració: columna 'veu' afegida a elements.")
+            except sqlite3.OperationalError:
+                pass  # La columna ja existeix
+
     def execute_query(self, query: str, params: tuple = ()) -> int:
         """Executa una consulta de modificació (INSERT, UPDATE, DELETE) i retorna l'ID inserit o les files afectades."""
         with self.get_connection() as conn:

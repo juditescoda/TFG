@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS elements (
     compas INTEGER,
     pentagrama INTEGER,
     posicio REAL,
+    veu INTEGER DEFAULT 1,
     valor_original TEXT,
     valor_corregit TEXT,
     confianca_omr REAL,

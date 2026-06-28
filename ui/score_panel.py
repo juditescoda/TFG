@@ -6,7 +6,7 @@ import win32gui
 import win32con
 import win32process
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QHBoxLayout, QMessageBox
-from PyQt6.QtCore import QThread, pyqtSignal, QTimer, QPoint
+from PyQt6.QtCore import QThread, pyqtSignal, QTimer
 from config import MUSESCORE_PATH
 import logging
 
@@ -192,84 +192,172 @@ class MuseScoreLoaderThread(QThread):
 
 class NavigationThread(QThread):
     """
-    Mou el cursor de selecció de MuseScore fins a una nota específica.
-
-    Paràmetres de navegació calculats per ScorePanel.highlight_element():
-      ctrl_right   — nombre de Ctrl+Right per arribar al compàs objectiu
-                     (= compas_objectiu - primer_compas_de_la_partitura)
-      right_presses — nombre de Right per arribar a la posició dins del compàs
-                     (= nombre d'offsets temporals DISTINTS anteriors a la nota)
-      alt_down     — nombre de Alt+Down per arribar al pentagrama objectiu
-                     (= pentagrama - 1)
-
-    Seqüència d'enviament:
-      Ctrl+Home → [Ctrl+Right × ctrl_right] → [Alt+Down × alt_down]
-                → [Right × right_presses]
+    Navega a un element de MuseScore sense modificar notes.
+    Alt+Up/Down MOVIA les notes d'un pentagrama a un altre → prohibit.
+    En comptes: clic a l'alçada estimada del pentagrama objectiu,
+    després Ctrl+Left×N → Ctrl+Right×compàs → Right×offset.
     """
 
-    _LD = {
-        'ctrl':  0x001D0001,
-        'home':  0x01470001,
-        'right': 0x014D0001,
-        'down':  0x01500001,
-        'alt':   0x00380001,
-    }
-    _LU = {
-        'ctrl':  0xC01D0001,
-        'home':  0xC1470001,
-        'right': 0xC14D0001,
-        'down':  0xC1500001,
-        'alt':   0xC0380001,
-    }
-
-    def __init__(self, hwnd: int, ctrl_right: int, right_presses: int, alt_down: int = 0):
+    def __init__(self, hwnd: int, measure: int, pentagrama: int,
+                 posicio: float, veu: int, first_measure: int,
+                 elements_map: dict):
         super().__init__()
         self.hwnd          = hwnd
-        self.ctrl_right    = max(0, ctrl_right)
-        self.right_presses = max(0, right_presses)
-        self.alt_down      = max(0, alt_down)
+        self.measure       = measure
+        self.pentagrama    = pentagrama
+        self.posicio       = posicio
+        self.veu           = veu
+        self.first_measure = first_measure
+        self.elements_map  = elements_map
+        self._cancelled    = False
+
+    def cancel(self):
+        self._cancelled = True
+
+    def _sleep(self, secs: float):
+        end = time.time() + secs
+        while time.time() < end and not self._cancelled:
+            time.sleep(0.01)
 
     def run(self):
         hwnd = self.hwnd
         if not hwnd:
             return
 
-        WM_KEYDOWN = 0x0100
-        WM_KEYUP   = 0x0101
-        VK_CTRL    = 0x11
-        VK_HOME    = 0x24
-        VK_RIGHT   = 0x27
-        VK_DOWN    = 0x28
-        VK_ALT     = 0x12
+        WM_KEYDOWN     = 0x0100
+        WM_KEYUP       = 0x0101
+        WM_LBUTTONDOWN = 0x0201
+        WM_LBUTTONUP   = 0x0202
+        MK_LBUTTON     = 0x0001
 
-        ld, lu = self._LD, self._LU
+        VK_ESCAPE = 0x1B
+        VK_CTRL   = 0x11
+        VK_ALT    = 0x12
+        VK_LEFT   = 0x25
+        VK_RIGHT  = 0x27
 
-        def kd(vk, key): win32gui.PostMessage(hwnd, WM_KEYDOWN, vk, ld[key])
-        def ku(vk, key): win32gui.PostMessage(hwnd, WM_KEYUP,   vk, lu[key])
+        LD = {
+            'escape': 0x00010001,
+            'ctrl':   0x001D0001,
+            'left':   0x014B0001,
+            'right':  0x014D0001,
+            'alt':    0x00380001,
+        }
+        LU = {
+            'escape': 0xC0010001,
+            'ctrl':   0xC01D0001,
+            'left':   0xC14B0001,
+            'right':  0xC14D0001,
+            'alt':    0xC0380001,
+        }
+
+        def kd(vk, key): win32gui.SendMessage(hwnd, WM_KEYDOWN, vk, LD[key])
+        def ku(vk, key): win32gui.SendMessage(hwnd, WM_KEYUP,   vk, LU[key])
 
         try:
-            kd(VK_CTRL, 'ctrl');  kd(VK_HOME, 'home')
-            ku(VK_HOME, 'home');  ku(VK_CTRL, 'ctrl')
-            time.sleep(0.15)
+            # ── Focus ───────────────────────────────────────────────────────
+            user32   = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            try:
+                tid_ms, _ = win32process.GetWindowThreadProcessId(hwnd)
+                tid_my    = kernel32.GetCurrentThreadId()
+                user32.AttachThreadInput(tid_my, tid_ms, True)
+                user32.SetFocus(hwnd)
+                self._sleep(0.05)
+            except Exception:
+                pass
 
-            for _ in range(self.ctrl_right):
-                kd(VK_CTRL, 'ctrl');  kd(VK_RIGHT, 'right')
-                ku(VK_RIGHT, 'right');ku(VK_CTRL, 'ctrl')
+            if self._cancelled:
+                return
 
-            if self.alt_down > 0:
-                time.sleep(0.06)
-                for _ in range(self.alt_down):
-                    kd(VK_ALT, 'alt');  kd(VK_DOWN, 'down')
-                    ku(VK_DOWN, 'down');ku(VK_ALT, 'alt')
+            # ── Escape: surt del mode d'entrada de notes ─────────────────
+            kd(VK_ESCAPE, 'escape')
+            ku(VK_ESCAPE, 'escape')
+            self._sleep(0.1)
 
-            if self.right_presses > 0:
-                time.sleep(0.06)
-                for _ in range(self.right_presses):
-                    kd(VK_RIGHT, 'right')
-                    ku(VK_RIGHT, 'right')
+            if self._cancelled:
+                return
+
+            # ── Clic a l'alçada estimada del pentagrama objectiu ──────────
+            # Alt+Up/Down MOVIA les notes entre pentagrames (modificació!).
+            # En comptes, estimem la Y del pentagrama i cliquem allà.
+            # Ctrl+Left/Right mantenen el cursor al pentagrama clicat.
+            #   - barra d'eines ≈ 15% de l'alçada
+            #   - àrea de partitura ≈ 78% de l'alçada
+            rect = win32gui.GetWindowRect(hwnd)
+            w = rect[2] - rect[0]
+            h = rect[3] - rect[1]
+            max_staves = max(
+                (el.get('pentagrama', 1) for el in self.elements_map.values()),
+                default=1)
+            toolbar_h = int(h * 0.15)
+            score_h   = int(h * 0.78)
+            cx = w // 2
+            cy = toolbar_h + int((self.pentagrama - 0.5) / max_staves * score_h)
+            lp = (cy << 16) | (cx & 0xFFFF)
+            win32gui.SendMessage(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp)
+            win32gui.SendMessage(hwnd, WM_LBUTTONUP,   0,           lp)
+            self._sleep(0.2)
+
+            if self._cancelled:
+                return
+
+            # Allibera modificadors residuals
+            ku(VK_CTRL, 'ctrl')
+            ku(VK_ALT,  'alt')
+
+            # ── Ctrl+Left × go_back: torna fins al primer compàs ─────────
+            all_measures = [el.get('compas', 1) for el in self.elements_map.values()
+                            if el.get('compas') is not None]
+            max_measure  = max(all_measures) if all_measures else self.first_measure
+            go_back      = max_measure - self.first_measure + 5
+            for _ in range(go_back):
+                if self._cancelled:
+                    return
+                kd(VK_CTRL, 'ctrl'); kd(VK_LEFT, 'left')
+                ku(VK_LEFT, 'left'); ku(VK_CTRL, 'ctrl')
+                self._sleep(0.03)
+
+            if self._cancelled:
+                return
+
+            # ── Ctrl+Right × (measure - first_measure): compàs objectiu ──
+            for _ in range(max(0, self.measure - self.first_measure)):
+                if self._cancelled:
+                    return
+                kd(VK_CTRL, 'ctrl'); kd(VK_RIGHT, 'right')
+                ku(VK_RIGHT, 'right'); ku(VK_CTRL, 'ctrl')
+                self._sleep(0.03)
+
+            if self._cancelled:
+                return
+
+            # ── Right × right_presses: posició objectiu dins el compàs ───
+            # Comptem posicions temporals distintes a tot el pentagrama
+            # (totes les veus), perquè Right navega per temps, no per veu.
+            prior_offsets = {
+                el.get('posicio', 0.0)
+                for el in self.elements_map.values()
+                if (el.get('compas') == self.measure
+                    and el.get('pentagrama') == self.pentagrama
+                    and el.get('posicio', 0.0) < self.posicio)
+            }
+            for _ in range(len(prior_offsets)):
+                if self._cancelled:
+                    return
+                kd(VK_RIGHT, 'right')
+                ku(VK_RIGHT, 'right')
+                self._sleep(0.03)
 
         except Exception as e:
             logger.debug(f"NavigationThread error: {e}")
+        finally:
+            try:
+                tid_ms, _ = win32process.GetWindowThreadProcessId(hwnd)
+                tid_my    = ctypes.windll.kernel32.GetCurrentThreadId()
+                ctypes.windll.user32.AttachThreadInput(tid_my, tid_ms, False)
+            except Exception:
+                pass
 
 
 # ── EmbeddedContainer ───────────────────────────────────────────────────────
@@ -338,7 +426,7 @@ class ScorePanel(QWidget):
         self._original_xml_path: str | None = None
         self._elements_map: dict = {}
         self._loader_thread: MuseScoreLoaderThread | None = None
-        self._nav_thread:    NavigationThread | None = None
+        self._nav_thread: NavigationThread | None = None
         self._pending_nav: tuple | None = None
 
     # ── Incrustació ────────────────────────────────────────────────────────
@@ -409,12 +497,7 @@ class ScorePanel(QWidget):
         self._elements_map = {el['id']: el for el in elements}
 
     def highlight_element(self, element_id: int):
-        """
-        Calcula els paràmetres de navegació i activa NavigationThread.
-
-        right_presses = #{posicions temporals distintes < posicio_objectiu}
-          en el mateix (compas, pentagrama).
-        """
+        """Navega a l'element via simulació de teclat (Ctrl+F + Alt+Down + Ctrl+Right)."""
         if not self._original_xml_path:
             return
 
@@ -427,44 +510,36 @@ class ScorePanel(QWidget):
         posicio    = element.get('posicio')
         if posicio is None:
             posicio = 0.0
+        veu        = element.get('veu', 1)
 
-        all_measures = [el.get('compas', 1) for el in self._elements_map.values()
-                        if el.get('compas') is not None]
+        all_measures  = [el.get('compas', 1) for el in self._elements_map.values()
+                         if el.get('compas') is not None]
         first_measure = min(all_measures) if all_measures else 1
-        ctrl_right = max(0, measure - first_measure)
-
-        prior_offsets = {
-            el.get('posicio', 0.0)
-            for el in self._elements_map.values()
-            if el.get('compas') == measure
-            and el.get('pentagrama') == pentagrama
-            and el.get('posicio', 0.0) < posicio
-        }
-        right_presses = len(prior_offsets)
-        alt_down      = max(0, pentagrama - 1)
 
         self.lbl_hint.setText(
-            f"► Compàs {measure}  ·  Pentagrama {pentagrama}  "
-            f"·  Beat {right_presses + 1}")
+            f"► Compàs {measure}  ·  Pentagrama {pentagrama}  ·  Offset {posicio:.2f}")
         self.lbl_hint.setVisible(True)
 
         logger.debug(
             f"Navegació → compas={measure}, pentagrama={pentagrama}, "
-            f"offset={posicio:.2f} | ctrl_right={ctrl_right}, "
-            f"right={right_presses}, alt_down={alt_down}")
+            f"offset={posicio:.2f}, veu={veu}, first_measure={first_measure}")
 
+        nav_args = (measure, pentagrama, posicio, veu, first_measure)
         if self.ms_hwnd:
-            self._start_navigation(ctrl_right, right_presses, alt_down)
+            self._start_navigation(*nav_args)
         else:
-            self._pending_nav = (ctrl_right, right_presses, alt_down)
+            self._pending_nav = nav_args
 
-    def _start_navigation(self, ctrl_right: int, right_presses: int, alt_down: int):
+    def _start_navigation(self, measure: int, pentagrama: int,
+                          posicio: float, veu: int, first_measure: int):
         if not self.ms_hwnd:
             return
         if self._nav_thread and self._nav_thread.isRunning():
-            self._nav_thread.terminate()
+            self._nav_thread.cancel()
+            self._nav_thread.wait(1000)
         self._nav_thread = NavigationThread(
-            self.ms_hwnd, ctrl_right, right_presses, alt_down)
+            self.ms_hwnd, measure, pentagrama, posicio,
+            veu, first_measure, self._elements_map)
         self._nav_thread.start()
 
     # ── Neteja ──────────────────────────────────────────────────────────────
@@ -473,7 +548,8 @@ class ScorePanel(QWidget):
         self.lbl_hint.setVisible(False)
         self._pending_nav = None
         if self._nav_thread and self._nav_thread.isRunning():
-            self._nav_thread.terminate()
+            self._nav_thread.cancel()
+            self._nav_thread.wait(600)
         if self.ms_process:
             self.ms_process.terminate()
             self.ms_process = None

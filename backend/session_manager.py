@@ -36,18 +36,21 @@ class SessionManager:
         """Desa els elements a la base de dades associats a la sessió."""
         query = """
             INSERT INTO elements (
-                id_sessio, tipus, compas, pentagrama, posicio, 
+                id_sessio, tipus, compas, pentagrama, veu, posicio,
                 valor_original, confianca_omr, estat,
                 bbox_imatge_x, bbox_imatge_y, bbox_imatge_w, bbox_imatge_h
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
-        
+
         for el in elements:
             params = (
-                session_id, el['tipus'], el['compas'], el['pentagrama'], el['posicio'],
-                el['valor_original'], el.get('confianca_omr', 1.0), el.get('estat', 'pendent'),
-                el.get('bbox_imatge_x', 0), el.get('bbox_imatge_y', 0), 
-                el.get('bbox_imatge_w', 0), el.get('bbox_imatge_h', 0)
+                session_id,
+                el['tipus'], el['compas'], el['pentagrama'],
+                el.get('veu', 1), el['posicio'],
+                el['valor_original'],
+                el.get('confianca_omr', 1.0), el.get('estat', 'pendent'),
+                el.get('bbox_imatge_x', 0), el.get('bbox_imatge_y', 0),
+                el.get('bbox_imatge_w', 0), el.get('bbox_imatge_h', 0),
             )
             self.db.execute_query(query, params)
             

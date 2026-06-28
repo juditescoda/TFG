@@ -1,21 +1,20 @@
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QListWidget,
-                              QListWidgetItem, QLabel, QPushButton, QSlider)
+                              QListWidgetItem, QLabel, QPushButton, QSlider,
+                              QAbstractItemView)
 from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QPainter, QColor, QPainterPath, QPen
 
+# Estils ONLY per a etiquetes i botons — el fons de la targeta el pinta paintEvent
 CARD_QSS = """
-    QWidget#ErrorCard {
-        border-radius: 10px;
-        margin: 5px;
-        padding: 10px;
-    }
     QLabel#CardTitle {
         font-weight: bold;
         font-size: 14px;
-        color: #333333;
+        background: transparent;
     }
     QLabel#CardText {
         font-size: 12px;
         color: #555555;
+        background: transparent;
     }
     QPushButton#ViewBtn {
         background-color: rgba(0, 0, 0, 0.4);
@@ -30,6 +29,15 @@ CARD_QSS = """
     }
 """
 
+_BG = {
+    'active':    QColor('#FFE000'),
+    'corregit':  QColor('#90EE90'),
+    'confirmat': QColor('#6495ED'),
+    'pendent':   QColor('#C0A8D8'),   # lila suau, harmònic amb el tema de l'app
+}
+_BORDER_ACTIVE = QColor('#CC9900')
+
+
 class ErrorCardWidget(QWidget):
     view_clicked = pyqtSignal(int)
 
@@ -37,23 +45,32 @@ class ErrorCardWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("ErrorCard")
         self.element_id = element['id']
-        self._estat = element['estat']
+        self._estat      = element['estat']
         self._confidence = element.get('confianca_omr', 0.5)
-        self._is_active = False
-        self._apply_style()
+        self._is_active  = False
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(15, 10, 15, 10)
+        layout.setContentsMargins(15, 12, 15, 10)
+        layout.setSpacing(3)
 
+        veu     = element.get('veu', 1)
+        veu_str = f", veu {veu}" if veu and veu > 1 else ""
         lbl_subtitle = QLabel(
             f"Compàs {element.get('compas', '?')}, "
-            f"pentagrama {element.get('pentagrama', '?')}, "
-            f"posició {element.get('posicio', '?')}"
+            f"pentagrama {element.get('pentagrama', '?')}"
+            f"{veu_str}, "
+            f"pos. {element.get('posicio', '?')}"
         )
         lbl_subtitle.setObjectName("CardText")
 
-        lbl_title = QLabel(f"Nota detectada: {element.get('valor_original', '?')}")
-        lbl_title.setObjectName("CardTitle")
+        _TIPUS = {'Note': 'Nota', 'Rest': 'Silenci', 'Chord': 'Acord'}
+        tipus  = element.get('tipus', '')
+        if tipus == 'Rest':
+            title_text = "Silenci"
+        else:
+            title_text = f"{_TIPUS.get(tipus, tipus)}: {element.get('valor_original', '?')}"
+        self.lbl_title = QLabel(title_text)
+        self.lbl_title.setObjectName("CardTitle")
 
         bot_layout = QHBoxLayout()
         lbl_conf = QLabel(f"Confiança: {int(self._confidence * 100)}%")
@@ -68,26 +85,58 @@ class ErrorCardWidget(QWidget):
         bot_layout.addWidget(btn_view)
 
         layout.addWidget(lbl_subtitle)
-        layout.addWidget(lbl_title)
+        layout.addWidget(self.lbl_title)
+
+        if veu and veu > 1:
+            lbl_veu = QLabel(f"Navegació aproximada (veu {veu})")
+            lbl_veu.setStyleSheet(
+                "font-size: 10px; color: #8B6914; background-color: #FFF3CD; "
+                "border-radius: 4px; padding: 1px 6px;"
+            )
+            layout.addWidget(lbl_veu)
+
         layout.addLayout(bot_layout)
 
-    def _apply_style(self):
-        style = CARD_QSS
-        if self._estat == 'corregit':
-            style += "\nQWidget#ErrorCard { background-color: #90EE90; }"
-        elif self._estat == 'confirmat':
-            style += "\nQWidget#ErrorCard { background-color: #6495ED; }"
-        else:
-            style += "\nQWidget#ErrorCard { background-color: #F05A5A; }"
+        self.setStyleSheet(CARD_QSS)
+
+    # ── Pintat del fons (bypassa completament les limitacions del stylesheet) ──
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         if self._is_active:
-            style += "\nQWidget#ErrorCard { border: 3px solid #FFD700; }"
+            bg = _BG['active']
+        else:
+            bg = _BG.get(self._estat, _BG['pendent'])
 
-        self.setStyleSheet(style)
+        # Marge de 5 px per deixar espai visual entre targetes
+        r = self.rect().adjusted(5, 5, -5, -5)
+        path = QPainterPath()
+        path.addRoundedRect(r.x(), r.y(), r.width(), r.height(), 10.0, 10.0)
+        painter.fillPath(path, bg)
+
+        if self._is_active:
+            pen = QPen(_BORDER_ACTIVE, 3)
+            painter.setPen(pen)
+            painter.drawPath(path)
+
+        painter.end()
+        super().paintEvent(event)
+
+    # ── Color del títol segons estat actiu ──
+
+    def _update_title_color(self):
+        color = "#2A1800" if self._is_active else "#333333"
+        self.lbl_title.setStyleSheet(
+            f"font-weight: bold; font-size: 14px; color: {color}; background: transparent;"
+        )
 
     def set_active(self, active: bool):
         self._is_active = active
-        self._apply_style()
+        self._update_title_color()
+        self.update()    # schedula repaint
+        self.repaint()   # força repaint immediat
 
 
 class ErrorPanel(QWidget):
@@ -99,7 +148,6 @@ class ErrorPanel(QWidget):
         self._main_layout.setContentsMargins(0, 0, 0, 0)
         self._main_layout.setSpacing(4)
 
-        # Títol centrat
         header_layout = QHBoxLayout()
         self.title_label = QLabel("Errors")
         self.title_label.setStyleSheet("font-size: 24px; font-weight: bold; color: #766099;")
@@ -108,7 +156,6 @@ class ErrorPanel(QWidget):
         header_layout.addStretch()
         self._main_layout.addLayout(header_layout)
 
-        # Slider de confiança
         slider_container = QWidget()
         slider_container.setStyleSheet(
             "background-color: #EDE8F2; border-radius: 8px; padding: 4px;")
@@ -131,23 +178,25 @@ class ErrorPanel(QWidget):
 
         self.lbl_pct = QLabel("50%")
         self.lbl_pct.setFixedWidth(32)
-        self.lbl_pct.setStyleSheet("font-size: 11px; font-weight: bold; color: #685785; background: transparent;")
+        self.lbl_pct.setStyleSheet(
+            "font-size: 11px; font-weight: bold; color: #685785; background: transparent;")
 
         slider_layout.addWidget(lbl_slider)
         slider_layout.addWidget(self.confidence_slider)
         slider_layout.addWidget(self.lbl_pct)
         self._main_layout.addWidget(slider_container)
 
-        # Llista d'errors
         self.list_widget = QListWidget()
         self.list_widget.setStyleSheet(
             "QListWidget { border: none; background-color: #DED8E6; border-radius: 5px; }"
+            "QListWidget::item { background: transparent; }"
             "QListWidget::item:selected { background: transparent; }"
         )
         self._main_layout.addWidget(self.list_widget, 1)
 
         self._all_elements: list = []
         self._card_widgets: dict[int, ErrorCardWidget] = {}
+        self._list_items:   dict[int, QListWidgetItem] = {}
         self._active_element_id: int | None = None
 
         self.confidence_slider.valueChanged.connect(self._on_slider_changed)
@@ -160,6 +209,7 @@ class ErrorPanel(QWidget):
     def _refresh_list(self):
         self.list_widget.clear()
         self._card_widgets.clear()
+        self._list_items.clear()
         self._active_element_id = None
 
         threshold = self.confidence_slider.value() / 100.0
@@ -178,6 +228,7 @@ class ErrorPanel(QWidget):
             item.setSizeHint(card.sizeHint())
             self.list_widget.addItem(item)
             self.list_widget.setItemWidget(item, card)
+            self._list_items[el['id']] = item
 
     def _on_slider_changed(self, value: int):
         self.lbl_pct.setText(f"{value}%")
@@ -194,4 +245,10 @@ class ErrorPanel(QWidget):
         if card:
             card.set_active(True)
 
+        item = self._list_items.get(element_id)
+        if item:
+            self.list_widget.scrollToItem(
+                item, QAbstractItemView.ScrollHint.EnsureVisible)
+
+        self.list_widget.viewport().update()
         self.error_selected.emit(element_id)
