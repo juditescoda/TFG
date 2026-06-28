@@ -183,8 +183,7 @@ class ErrorCardWidget(QWidget):
 
     def _update_action_buttons(self):
         """Mostra/amaga botons segons l'estat actual."""
-        pendent   = self._estat == 'pendent'
-        revisable = self._estat not in ('confirmat', 'validat')
+        pendent = self._estat == 'pendent'
         self.btn_confirm.setVisible(self._estat not in ('confirmat', 'validat'))
         self.btn_fix.setVisible(self._estat not in ('corregit', 'confirmat', 'validat'))
         self.btn_undo.setVisible(not pendent)
@@ -313,7 +312,7 @@ class ErrorPanel(QWidget):
 
             card = ErrorCardWidget(el)
             card.view_clicked.connect(self._on_card_view_clicked)
-            card.estat_changed.connect(self.estat_changed)
+            card.estat_changed.connect(self._on_card_estat_changed)
             self._card_widgets[el['id']] = card
 
             item = QListWidgetItem()
@@ -321,6 +320,16 @@ class ErrorPanel(QWidget):
             self.list_widget.addItem(item)
             self.list_widget.setItemWidget(item, card)
             self._list_items[el['id']] = item
+
+    def _on_card_estat_changed(self, element_id: int, nou_estat: str, valor: str):
+        """Actualitza _all_elements perquè _refresh_list mantingui l'estat correcte."""
+        for el in self._all_elements:
+            if el['id'] == element_id:
+                el['estat'] = nou_estat
+                if valor:
+                    el['valor_corregit'] = valor
+                break
+        self.estat_changed.emit(element_id, nou_estat, valor)
 
     def _on_slider_changed(self, value: int):
         self.lbl_pct.setText(f"{value}%")

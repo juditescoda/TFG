@@ -63,12 +63,17 @@ class SessionManager:
         return [dict(row) for row in rows]
 
     def list_sessions(self) -> List[Dict[str, Any]]:
-        """Retorna totes les sessions ordenades per data de creació descendent."""
+        """Retorna totes les sessions amb recompte d'elements i progrés."""
         query = """
-            SELECT id, nom, data_creacio, data_modificacio, estat_global,
-                   ruta_imatge, ruta_musicxml
-            FROM sessions
-            ORDER BY data_modificacio DESC
+            SELECT s.id, s.nom, s.data_creacio, s.data_modificacio,
+                   s.estat_global, s.ruta_imatge, s.ruta_musicxml,
+                   COUNT(e.id) AS total_elements,
+                   SUM(CASE WHEN e.estat IN ('corregit','confirmat','validat')
+                            THEN 1 ELSE 0 END) AS elements_revisats
+            FROM sessions s
+            LEFT JOIN elements e ON e.id_sessio = s.id
+            GROUP BY s.id
+            ORDER BY s.data_modificacio DESC
         """
         rows = self.db.fetch_all(query)
         return [dict(row) for row in rows]

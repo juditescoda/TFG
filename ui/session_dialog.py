@@ -53,7 +53,7 @@ DIALOG_QSS = """
     QPushButton#BtnCancel:hover { background-color: #DED8E6; }
 """
 
-_COLS = ["Nom", "Última modificació", "Partitura"]
+_COLS = ["Nom", "Última modificació", "Partitura", "Progrés"]
 
 
 class SessionDialog(QDialog):
@@ -91,6 +91,7 @@ class SessionDialog(QDialog):
             self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
             self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
             self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+            self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
             self.table.verticalHeader().setVisible(False)
             self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
             self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -135,7 +136,6 @@ class SessionDialog(QDialog):
             nom.setFont(QFont("", -1, QFont.Weight.Bold))
 
             data_raw = s.get('data_modificacio') or s.get('data_creacio', '')
-            # Trunca als primers 16 caràcters (YYYY-MM-DD HH:MM)
             data = QTableWidgetItem(str(data_raw)[:16])
             data.setForeground(QColor("#666"))
 
@@ -143,7 +143,17 @@ class SessionDialog(QDialog):
             xml_name = QTableWidgetItem(os.path.basename(xml_path) if xml_path else '—')
             xml_name.setToolTip(xml_path)
 
-            for col, item in enumerate([nom, data, xml_name]):
+            total    = s.get('total_elements', 0) or 0
+            revisats = s.get('elements_revisats', 0) or 0
+            if total > 0:
+                pct = int(revisats / total * 100)
+                progres_text = f"{pct}%  ({revisats}/{total})"
+            else:
+                progres_text = "—"
+            progres = QTableWidgetItem(progres_text)
+            progres.setForeground(QColor("#1A7A1A" if total and revisats == total else "#555"))
+
+            for col, item in enumerate([nom, data, xml_name, progres]):
                 item.setTextAlignment(
                     Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
                 self.table.setItem(row, col, item)
